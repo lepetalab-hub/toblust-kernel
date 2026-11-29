@@ -17,7 +17,6 @@ jobs:
     env:
       KSU_VERSION_OVERRIDE: "33355"
       KSU_VERSION_TAG_OVERRIDE: "v3.4.2"
-      # cmdline tambahan untuk boot.img, kosongkan kalau tidak perlu
       BOOT_APPEND_CMDLINE: "enforcing=0"
     steps:
       - name: Checkout
@@ -33,6 +32,10 @@ jobs:
             zip unzip curl python3 device-tree-compiler \
             gcc-aarch64-linux-gnu clang lld llvm
 
+      - name: Integrate MemKernel (LKM, name dogi)
+        run: |
+          curl -LSs "https://raw.githubusercontent.com/Poko-Apps/MemKernel/main/kernel/setup.sh" | bash -s M dogi
+
       - name: Build
         env:
           DEFCONFIG: ${{ inputs.defconfig || 'vendor/citrus-stock-perf_defconfig' }}
@@ -44,14 +47,17 @@ jobs:
           make O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- LLVM=1 -j$(nproc) "$DEFCONFIG"
           scripts/config --file out/.config --disable MODVERSIONS --disable MODULE_SIG --disable MODULE_SIG_FORCE \
             --disable MODULE_SIG_ALL --disable MODULE_SIG_SHA512 --disable MODULE_SIG_KEY 2>/dev/null || true
-          scripts/config --file out/.config -e MODULES -e MODVERSIONS -e KSU_ALLOWLIST_WORKAROUND -e TCP_CONG_BIC -e TCP_CONG_HTCP -d LOCALVERSION_AUTO --set-str LOCALVERSION "-perf-g9aba441cf6cd-dirty"
+          scripts/config --file out/.config -e MODULES -e MODVERSIONS -e KSU_ALLOWLIST_WORKAROUND -e TCP_CONG_BIC -e TCP_CONG_HTCP \
+            -e MEMKERNEL \
+            -d LOCALVERSION_AUTO --set-str LOCALVERSION "-perf-g9aba441cf6cd-dirty"
           grep -q "^CONFIG_MODVERSIONS=y" out/.config || { echo "MODVERSIONS tidak aktif"; exit 1; }
           grep -q "^CONFIG_TCP_CONG_BIC=y" out/.config && grep -q "^CONFIG_TCP_CONG_HTCP=y" out/.config || { echo "TCP_CONG_BIC/HTCP tidak built-in"; exit 1; }
+          grep -q "^CONFIG_MEMKERNEL=m" out/.config || { echo "MEMKERNEL tidak aktif sebagai modul"; exit 1; }
           make O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- LLVM=1 -j$(nproc) olddefconfig
           if grep -Eq '^CONFIG_MODULE_SIG(_FORCE|_ALL)?=y' out/.config; then
             echo "MODULE_SIG masih aktif"; exit 1
           fi
-          grep -E "KSU|SUSFS|MODVERSIONS" out/.config | tee ksu-config.txt
+          grep -E "KSU|SUSFS|MODVERSIONS|MEMKERNEL" out/.config | tee ksu-config.txt
           make O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- LLVM=1 -j$(nproc) 2>&1 | tee build.log
 
       - name: Repack boot.img
@@ -71,6 +77,7 @@ jobs:
         if: always()
         run: |
           cp ksu-config.txt build.log artifacts/ 2>/dev/null || true
+          find out -name "dogi_memk.ko" -exec cp {} artifacts/ \; 2>/dev/null || true
 
       - name: Upload
         if: always()
