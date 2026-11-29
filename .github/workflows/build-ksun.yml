@@ -42,175 +42,54 @@ jobs:
           make O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- LLVM=1 -j$(nproc) "$DEFCONFIG"
 
           scripts/config --file out/.config \
-            --disable MODVERSIONS \
             --disable MODULE_SIG \
             --disable MODULE_SIG_FORCE \
             --disable MODULE_SIG_ALL \
             --disable MODULE_SIG_SHA512 \
-            --disable MODULE_SIG_KEY 2>/dev/null || true
+            --disable MODULE_SIG_KEY
 
           scripts/config --file out/.config \
             --enable MODULES \
             --enable MODVERSIONS \
             --enable KSU_ALLOWLIST_WORKAROUND \
-            --disable LOCALVERSION_AUTO
-          echo 'CONFIG_LOCALVERSION="-perf-g9aba441cf6cd-dirty"' >> out/.config
-
-          make O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- LLVM=1 -j$(nproc) olddefconfig
-
-          {
-            echo 'CONFIG_MEMDRV=y'
-            echo 'CONFIG_MEMDRV_TARGET_PKG="cent.tmgp.sgame"'
-            echo 'CONFIG_MEMDRV_REBOOT_MAGIC=1193046'
-            echo 'CONFIG_MEMDRV_HIDE_SELF_MODULE=y'
-            echo 'CONFIG_MEMDRV_HIDE_VMAP=y'
-            echo 'CONFIG_MEMDRV_HIDE_TASK=y'
-            echo 'CONFIG_MEMDRV_HIDE_KGSL_STRENGTH=0'
-          } >> out/.config
+            --disable LOCALVERSION_AUTO \
+            --set-str LOCALVERSION "-perf-g9aba441cf6cd-dirty"
 
           make O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- LLVM=1 -j$(nproc) olddefconfig
 
           if grep -Eq '^CONFIG_MODULE_SIG(_FORCE|_ALL)?=y' out/.config; then
             echo "MODULE_SIG masih aktif"; exit 1
           fi
-          grep -q "^CONFIG_MODVERSIONS=y" out/.config || { echo "MODVERSIONS tidak aktif"; exit 1; }
-          grep "^CONFIG_MEMDRV" out/.config || echo "WARNING: CONFIG_MEMDRV tidak aktif"
-          grep -E "KSU|SUSFS|MODVERSIONS|MEMDRV" out/.config | tee ksu-config.txt
+          grep -q '^CONFIG_MODVERSIONS=y' out/.config || { echo "MODVERSIONS tidak aktif"; exit 1; }
+
+          grep -E 'KSU|SUSFS|MODVERSIONS|LOCALVERSION' out/.config | tee ksu-config.txt
 
           make O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- LLVM=1 -j$(nproc) 2>&1 | tee build.log
 
+          test -f out/arch/arm64/boot/Image.gz || { echo "Image.gz tidak ada"; exit 1; }
+
       - name: Download stock boot image
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          curl -L \
-            https://github.com/lepetalab-hub/toblust-kernel/releases/download/stock-boot/boot_stock.img \
-            -o boot_stock.img
+          gh release download stock-boot \
+            --repo "${{ github.repository }}" \
+            --pattern boot_stock.img \
+            --output boot_stock.img
           ls -lh boot_stock.img
 
-      - name: Pack boot.img
+      - name: Pack boot.img (stock ramdisk + stock DTB)
         run: |
-          cat > mkbootimg_v2.py << 'PYEOF'
-          import struct, hashlib, math, sys, os
-
-          PAGE = 4096
-
-          def pages(size, pg=PAGE):
-              return math.ceil(size / pg) if size else 0
-
-          def pad(data, pg=PAGE):
-              rem = len(data) % pg
-              return data + (b'\x00' * (pg - rem)) if rem else data
-
-          def sha1_id(*blobs):
-              h = hashlib.sha1()
-              for b in blobs:
-                  h.update(b)
-              d = h.digest() + b'\x00' * (32 - 20)
-              return struct.unpack('<8I', d)
-
-          def extract_stock(stock_path):
-              with open(stock_path, 'rb') as f:
-                  data = f.read()
-              pg        = struct.unpack_from('<I', data, 36)[0]
-              ks        = struct.unpack_from('<I', data, 8)[0]
-              rs        = struct.unpack_from('<I', data, 16)[0]
-              ss        = struct.unpack_from('<I', data, 24)[0]
-              hv        = struct.unpack_from('<I', data, 40)[0]
-              hs        = struct.unpack_from('<I', data, 1644)[0]
-              ds        = struct.unpack_from('<I', data, 1648)[0]
-              da        = struct.unpack_from('<Q', data, 1652)[0]
-              ka        = struct.unpack_from('<I', data, 12)[0]
-              ra        = struct.unpack_from('<I', data, 20)[0]
-              ta        = struct.unpack_from('<I', data, 32)[0]
-              cmdline   = data[64:576].rstrip(b'\x00').decode()
-
-              def pgup(x): return math.ceil(x/pg)*pg if x else 0
-              ok  = pgup(hs)
-              rk  = ok + pgup(ks)
-              rs2 = rk + pgup(rs)
-              od  = rs2 + pgup(ss)
-
-              ramdisk = data[rk:rk+rs]
-              dtb     = data[od:od+ds]
-
-              print(f"stock hdr_ver={hv} page={pg}")
-              print(f"  kernel  @ {ok:#x} size={ks}")
-              print(f"  ramdisk @ {rk:#x} size={rs}")
-              print(f"  dtb     @ {od:#x} size={ds} addr={da:#x}")
-              print(f"  cmdline: {cmdline[:80]}")
-              return ramdisk, dtb, ka, ra, ta, da, pg, cmdline
-
-          def pack(kernel, ramdisk, dtb,
-                   kernel_addr, ramdisk_addr, second_addr,
-                   tags_addr, dtb_addr, page_size, cmdline):
-              global PAGE; PAGE = page_size
-              HDR_SIZE = 1660
-              hdr = bytearray(HDR_SIZE)
-              struct.pack_into('8s', hdr, 0,    b'ANDROID!')
-              struct.pack_into('<I', hdr, 8,    len(kernel))
-              struct.pack_into('<I', hdr, 12,   kernel_addr)
-              struct.pack_into('<I', hdr, 16,   len(ramdisk))
-              struct.pack_into('<I', hdr, 20,   ramdisk_addr)
-              struct.pack_into('<I', hdr, 24,   0)
-              struct.pack_into('<I', hdr, 28,   second_addr)
-              struct.pack_into('<I', hdr, 32,   tags_addr)
-              struct.pack_into('<I', hdr, 36,   page_size)
-              struct.pack_into('<I', hdr, 40,   2)
-              struct.pack_into('<I', hdr, 44,   0)
-              hdr[64:64+min(len(cmdline.encode()),512)] = cmdline.encode()[:512]
-              struct.pack_into('<I', hdr, 1644, HDR_SIZE)
-              struct.pack_into('<I', hdr, 1648, len(dtb))
-              struct.pack_into('<Q', hdr, 1652, dtb_addr)
-              id_val = sha1_id(
-                  kernel,  struct.pack('<I', len(kernel)),
-                  ramdisk, struct.pack('<I', len(ramdisk)),
-                  b'',     struct.pack('<I', 0),
-                  dtb,     struct.pack('<I', len(dtb)))
-              struct.pack_into('<8I', hdr, 576, *id_val)
-              return (pad(bytes(hdr), page_size) +
-                      pad(kernel,  page_size) +
-                      pad(ramdisk, page_size) +
-                      pad(dtb,     page_size))
-
-          if __name__ == '__main__':
-              stock   = sys.argv[1]
-              kernel  = sys.argv[2]
-              output  = sys.argv[3]
-              ramdisk, dtb, ka, ra, sa, da, pg, cmdline = extract_stock(stock)
-              with open(kernel, 'rb') as f: kern = f.read()
-              img = pack(kern, ramdisk, dtb, ka, ra, sa, sa, da, pg, cmdline)
-              with open(output, 'wb') as f: f.write(img)
-              print(f"boot.img written: {len(img)} bytes -> {output}")
-          PYEOF
-
-          python3 mkbootimg_v2.py \
-            boot_stock.img \
-            out/arch/arm64/boot/Image.gz \
-            boot.img
-
+          python3 ci/mkboot_v2.py boot_stock.img out/arch/arm64/boot/Image.gz boot.img
           ls -lh boot.img
-
-          # Verifikasi header
-          python3 - << 'EOF'
-          import struct
-          with open('boot.img','rb') as f: d=f.read()
-          print(f"magic:   {d[:8]}")
-          print(f"hdr_ver: {struct.unpack_from('<I',d,40)[0]}")
-          print(f"kernel:  {struct.unpack_from('<I',d,8)[0]} bytes")
-          print(f"ramdisk: {struct.unpack_from('<I',d,16)[0]} bytes")
-          print(f"dtb:     {struct.unpack_from('<I',d,1648)[0]} bytes")
-          print(f"total:   {len(d)} bytes")
-          EOF
 
       - name: Collect artifacts
         if: always()
         run: |
           mkdir -p artifacts
-          ls out/arch/arm64/boot/Image* >/dev/null 2>&1 || { echo "Image tidak ada, build gagal"; exit 1; }
-          cp out/arch/arm64/boot/Image* artifacts/ 2>/dev/null || true
-          find out/arch/arm64/boot/dts -name "*.dtb" -exec cp {} artifacts/ \; 2>/dev/null || true
-          cp ksu-config.txt build.log artifacts/ 2>/dev/null || true
+          cp out/arch/arm64/boot/Image out/arch/arm64/boot/Image.gz artifacts/ 2>/dev/null || true
           cp boot.img artifacts/ 2>/dev/null || true
-          find out/drivers/memdrv -name "*.ko" -exec cp {} artifacts/ \; 2>/dev/null || true
+          cp ksu-config.txt build.log artifacts/ 2>/dev/null || true
 
       - name: Upload
         if: always()
