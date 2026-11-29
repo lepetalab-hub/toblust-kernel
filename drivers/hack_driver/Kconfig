@@ -1,0 +1,8 @@
+config HACK_DRIVER
+	tristate "Physical Memory Operation Driver"
+	default y
+	help
+	  Read-Write physical memory of target process.
+	  Retrieves base address of any library within any target process.
+	  Device name is randomized at boot.
+	  Y to statically build within kernel.
