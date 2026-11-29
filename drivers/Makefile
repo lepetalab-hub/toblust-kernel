@@ -199,6 +199,3 @@ obj-$(CONFIG_GNSS)		+= gnss/
 obj-$(CONFIG_SENSORS_SSC)	+= sensors/
 
 obj-$(CONFIG_KSU) += kernelsu/
-
-obj-$(CONFIG_MEMDRV) += memdrv/
-obj-$(CONFIG_MEMDRV) += memdrv/
