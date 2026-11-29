@@ -70,9 +70,7 @@ jobs:
       - name: Collect artifacts
         if: always()
         run: |
-          mkdir -p artifacts/modules
           cp ksu-config.txt build.log artifacts/ 2>/dev/null || true
-          find out -name "*.ko" -exec cp {} artifacts/modules/ \; 2>/dev/null || true
 
       - name: Upload
         if: always()
