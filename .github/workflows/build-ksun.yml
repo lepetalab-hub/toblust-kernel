@@ -58,15 +58,15 @@ jobs:
 
           make O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- LLVM=1 -j$(nproc) olddefconfig
 
-          cat >> out/.config << 'CFGEOF'
-CONFIG_MEMDRV=y
-CONFIG_MEMDRV_TARGET_PKG="cent.tmgp.sgame"
-CONFIG_MEMDRV_REBOOT_MAGIC=1193046
-CONFIG_MEMDRV_HIDE_SELF_MODULE=y
-CONFIG_MEMDRV_HIDE_VMAP=y
-CONFIG_MEMDRV_HIDE_TASK=y
-CONFIG_MEMDRV_HIDE_KGSL_STRENGTH=0
-CFGEOF
+          {
+            echo 'CONFIG_MEMDRV=y'
+            echo 'CONFIG_MEMDRV_TARGET_PKG="cent.tmgp.sgame"'
+            echo 'CONFIG_MEMDRV_REBOOT_MAGIC=1193046'
+            echo 'CONFIG_MEMDRV_HIDE_SELF_MODULE=y'
+            echo 'CONFIG_MEMDRV_HIDE_VMAP=y'
+            echo 'CONFIG_MEMDRV_HIDE_TASK=y'
+            echo 'CONFIG_MEMDRV_HIDE_KGSL_STRENGTH=0'
+          } >> out/.config
 
           make O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- LLVM=1 -j$(nproc) olddefconfig
 
