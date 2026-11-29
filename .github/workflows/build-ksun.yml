@@ -31,7 +31,7 @@ jobs:
             zip unzip curl python3 device-tree-compiler \
             gcc-aarch64-linux-gnu clang lld llvm
 
-      - name: Build kernel
+      - name: Build
         env:
           DEFCONFIG: ${{ inputs.defconfig || 'vendor/citrus-stock-perf_defconfig' }}
         run: |
@@ -40,56 +40,26 @@ jobs:
           clang --version
           rm -rf out
           make O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- LLVM=1 -j$(nproc) "$DEFCONFIG"
-
-          scripts/config --file out/.config \
-            --disable MODULE_SIG \
-            --disable MODULE_SIG_FORCE \
-            --disable MODULE_SIG_ALL \
-            --disable MODULE_SIG_SHA512 \
-            --disable MODULE_SIG_KEY
-
-          scripts/config --file out/.config \
-            --enable MODULES \
-            --enable MODVERSIONS \
-            --enable KSU_ALLOWLIST_WORKAROUND \
-            --disable LOCALVERSION_AUTO \
-            --set-str LOCALVERSION "-perf-g9aba441cf6cd-dirty"
-
+          scripts/config --file out/.config --disable MODVERSIONS --disable MODULE_SIG --disable MODULE_SIG_FORCE \
+            --disable MODULE_SIG_ALL --disable MODULE_SIG_SHA512 --disable MODULE_SIG_KEY 2>/dev/null || true
+          scripts/config --file out/.config -e MODULES -e MODVERSIONS -e KSU_ALLOWLIST_WORKAROUND -d LOCALVERSION_AUTO --set-str LOCALVERSION "-perf-g9aba441cf6cd-dirty"
+          grep -q "^CONFIG_MODVERSIONS=y" out/.config || { echo "MODVERSIONS tidak aktif"; exit 1; }
           make O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- LLVM=1 -j$(nproc) olddefconfig
-
           if grep -Eq '^CONFIG_MODULE_SIG(_FORCE|_ALL)?=y' out/.config; then
             echo "MODULE_SIG masih aktif"; exit 1
           fi
-          grep -q '^CONFIG_MODVERSIONS=y' out/.config || { echo "MODVERSIONS tidak aktif"; exit 1; }
-
-          grep -E 'KSU|SUSFS|MODVERSIONS|LOCALVERSION' out/.config | tee ksu-config.txt
-
+          grep -E "KSU|SUSFS|MODVERSIONS" out/.config | tee ksu-config.txt
           make O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- LLVM=1 -j$(nproc) 2>&1 | tee build.log
-
-          test -f out/arch/arm64/boot/Image.gz || { echo "Image.gz tidak ada"; exit 1; }
-
-      - name: Download stock boot image
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          gh release download stock-boot \
-            --repo "${{ github.repository }}" \
-            --pattern boot_stock.img \
-            --output boot_stock.img
-          ls -lh boot_stock.img
-
-      - name: Pack boot.img (stock ramdisk + stock DTB)
-        run: |
-          python3 ci/mkboot_v2.py boot_stock.img out/arch/arm64/boot/Image.gz boot.img
-          ls -lh boot.img
 
       - name: Collect artifacts
         if: always()
         run: |
           mkdir -p artifacts
-          cp out/arch/arm64/boot/Image out/arch/arm64/boot/Image.gz artifacts/ 2>/dev/null || true
-          cp boot.img artifacts/ 2>/dev/null || true
+          ls out/arch/arm64/boot/Image* >/dev/null 2>&1 || { echo "Image tidak ada, build gagal"; exit 1; }
+          cp out/arch/arm64/boot/Image* artifacts/ 2>/dev/null || true
+          find out/arch/arm64/boot/dts -name "*.dtb" -exec cp {} artifacts/ \; 2>/dev/null || true
           cp ksu-config.txt build.log artifacts/ 2>/dev/null || true
+          find out/drivers/kernel_hack -name "*.ko" -exec cp {} artifacts/ \; 2>/dev/null || true
 
       - name: Upload
         if: always()
