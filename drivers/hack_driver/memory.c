@@ -115,7 +115,7 @@ static size_t write_physical_address(phys_addr_t pa, void *buffer, size_t size)
 	return size;
 }
 
-ssize_t readwrite_process_memory(pid_t pid, uintptr_t addr, void *buffer,
+ssize_t hack_readwrite_process_memory(pid_t pid, uintptr_t addr, void *buffer,
 				 size_t size, bool iswrite)
 {
 	struct task_struct *task;

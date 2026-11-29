@@ -71,18 +71,18 @@ static long dispatch_ioctl(struct file *const file, unsigned int const cmd,
 	case OP_READ_MEM:
 		if (copy_from_user(&cm, (void __user *)arg, sizeof(cm)))
 			return -1;
-		return readwrite_process_memory(cm.pid, cm.addr, cm.buffer,
+		return hack_readwrite_process_memory(cm.pid, cm.addr, cm.buffer,
 						cm.size, false);
 	case OP_WRITE_MEM:
 		if (copy_from_user(&cm, (void __user *)arg, sizeof(cm)))
 			return -1;
-		return readwrite_process_memory(cm.pid, cm.addr, cm.buffer,
+		return hack_readwrite_process_memory(cm.pid, cm.addr, cm.buffer,
 						cm.size, true);
 	case OP_MODULE_BASE:
 		if (copy_from_user(&mb, (void __user *)arg, sizeof(mb)) ||
 		    copy_from_user(name, (void __user *)mb.name, sizeof(name) - 1))
 			return -1;
-		mb.base = get_module_base(mb.pid, name);
+		mb.base = hack_get_module_base(mb.pid, name);
 		if (copy_to_user((void __user *)arg, &mb, sizeof(mb)))
 			return -1;
 		break;
