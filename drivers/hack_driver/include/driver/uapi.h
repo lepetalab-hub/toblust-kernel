@@ -14,10 +14,6 @@
 #define DRV_MEM_CMD_MAX_SIZE (16ULL << 20)
 
 enum drv_cmd {
-	/* Legacy MemKernel ops */
-	OP_READ_MEM    = 0x801,
-	OP_WRITE_MEM   = 0x802,
-	OP_MODULE_BASE = 0x803,
 
 	/* New ops */
 	DRV_CMD_READ_MEM_LINEAR    = 0x0B,

@@ -20,7 +20,7 @@
 #define MM_READ_UNLOCK(mm) up_read(&(mm)->mmap_sem)
 #endif
 
-uintptr_t hack_get_module_base(pid_t pid, char *name)
+uintptr_t proc_get_module_base(pid_t pid, char *name)
 {
 	struct pid *pid_struct;
 	struct task_struct *task;

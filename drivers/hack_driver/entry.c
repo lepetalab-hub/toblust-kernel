@@ -122,7 +122,7 @@ static long dispatch_ioctl_unlocked(struct file *filp, unsigned int cmd,
 			if (copy_from_user(&mb, uarg, sizeof(mb)) ||
 			    copy_from_user(name, (void __user *)mb.name,
 			                   sizeof(name) - 1)) return -EFAULT;
-			mb.base = hack_get_module_base(NULL, name);
+			mb.base = proc_get_module_base(0, name);
 			if (copy_to_user(uarg, &mb, sizeof(mb))) return -EFAULT;
 			return 0;
 		}
