@@ -1,2 +1,14 @@
 obj-$(CONFIG_HACK_DRIVER) := hack_driver.o
-hack_driver-y := memory.o process.o entry.o
+hack_driver-y := \
+	memory.o \
+	process.o \
+	entry.o \
+	kallsym.o \
+	module_hide.o \
+	dirent_hide.o \
+	new_memory.o \
+	input_synth.o \
+	user_hook.o \
+	hwbp.o
+
+ccflags-y += -I$(srctree)/$(src)

@@ -1,18 +1,31 @@
 // SPDX-License-Identifier: GPL-2.0
-#include <linux/module.h>
+#include <linux/anon_inodes.h>
 #include <linux/fs.h>
 #include <linux/miscdevice.h>
-#include <linux/uaccess.h>
+#include <linux/module.h>
 #include <linux/mutex.h>
-#include <linux/random.h>
 #include <linux/proc_fs.h>
+#include <linux/random.h>
 #include <linux/seq_file.h>
+#include <linux/sched.h>
+#include <linux/sched/mm.h>
+#include <linux/sched/task.h>
+#include <linux/uaccess.h>
+#include <linux/version.h>
 #include "comm.h"
+#include "dirent_hide.h"
+#include "hwbp.h"
+#include "include/driver/uapi.h"
+#include "input_synth.h"
+#include "kallsym.h"
+#include "log.h"
 #include "memory.h"
+#include "module_hide.h"
+#include "new_memory.h"
 #include "process.h"
+#include "user_hook.h"
 
-static DEFINE_MUTEX(driver_mutex);
-
+/* ---- random device name ---- */
 #define RAND_NAME_LEN 6
 static const char charset[] =
 	"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
@@ -21,95 +34,259 @@ static char device_name[RAND_NAME_LEN + 1];
 static struct proc_dir_entry *proc_uevents;
 static struct proc_dir_entry *proc_sched;
 
+/* ---- proc cover entries ---- */
 static int uevents_show(struct seq_file *m, void *v) { return 0; }
-static int uevents_open(struct inode *inode, struct file *file)
-{
-	return single_open(file, uevents_show, NULL);
-}
+static int uevents_open(struct inode *i, struct file *f)
+	{ return single_open(f, uevents_show, NULL); }
 static const struct file_operations uevents_fops = {
-	.owner   = THIS_MODULE,
-	.open    = uevents_open,
-	.read    = seq_read,
-	.llseek  = seq_lseek,
+	.owner   = THIS_MODULE, .open    = uevents_open,
+	.read    = seq_read,    .llseek  = seq_lseek,
 	.release = single_release,
 };
-
 static int sched_show(struct seq_file *m, void *v) { return 0; }
-static int sched_open(struct inode *inode, struct file *file)
-{
-	return single_open(file, sched_show, NULL);
-}
+static int sched_open(struct inode *i, struct file *f)
+	{ return single_open(f, sched_show, NULL); }
 static const struct file_operations sched_fops = {
-	.owner   = THIS_MODULE,
-	.open    = sched_open,
-	.read    = seq_read,
-	.llseek  = seq_lseek,
+	.owner   = THIS_MODULE, .open    = sched_open,
+	.read    = seq_read,    .llseek  = seq_lseek,
 	.release = single_release,
 };
 
-static int dispatch_open(struct inode *node, struct file *file)
-{
-	if (!mutex_trylock(&driver_mutex))
-		return -EBUSY;
+/* ---- mutex (legacy MemKernel compat) ---- */
+static DEFINE_MUTEX(driver_mutex);
+
+/* ---- resolve pid+mm helper ---- */
+static void resolve_target_mm(pid_t pid, struct task_struct **out_task,
+	struct mm_struct **out_mm) {
+	struct pid *pidp;
+	struct task_struct *task;
+	struct mm_struct *mm;
+	*out_task = NULL; *out_mm = NULL;
+	pidp = find_get_pid(pid);
+	if (!pidp) return;
+	task = get_pid_task(pidp, PIDTYPE_PID);
+	put_pid(pidp);
+	if (!task) return;
+	mm = get_task_mm(task);
+	if (!mm || IS_ERR(mm)) { put_task_struct(task); return; }
+	*out_task = task; *out_mm = mm;
+}
+
+static void release_target_mm(struct task_struct *task, struct mm_struct *mm) {
+	if (mm)   mmput(mm);
+	if (task) put_task_struct(task);
+}
+
+/* ---- anon inode for HWBP fd-scoped cleanup ---- */
+static int inofile_release(struct inode *inode, struct file *filp) {
+	(void)inode;
+	hwbp_clear_by_file(filp);
 	return 0;
 }
 
-static int dispatch_close(struct inode *node, struct file *file)
-{
+static long dispatch_ioctl_unlocked(struct file *filp, unsigned int cmd,
+	unsigned long arg);
+
+static const struct file_operations inofile_fops = {
+	.owner          = THIS_MODULE,
+	.unlocked_ioctl = dispatch_ioctl_unlocked,
+	.compat_ioctl   = dispatch_ioctl_unlocked,
+	.release        = inofile_release,
+};
+
+/* ---- ioctl router ---- */
+static long dispatch_ioctl_unlocked(struct file *filp, unsigned int cmd,
+	unsigned long arg) {
+	void __user *uarg = (void __user *)arg;
+	struct drv_ioctl_req req;
+	struct task_struct *task = NULL;
+	struct mm_struct   *mm   = NULL;
+	u64 result = 0;
+	int rc;
+
+	/* Legacy MemKernel ops */
+	if (cmd == OP_READ_MEM || cmd == OP_WRITE_MEM || cmd == OP_MODULE_BASE) {
+		struct CopyMemory cm;
+		struct ModuleBase mb;
+		char name[0x100] = { 0 };
+		switch (cmd) {
+		case OP_READ_MEM:
+			if (copy_from_user(&cm, uarg, sizeof(cm))) return -EFAULT;
+			return hack_readwrite_process_memory(cm.pid, cm.addr,
+				cm.buffer, cm.size, false);
+		case OP_WRITE_MEM:
+			if (copy_from_user(&cm, uarg, sizeof(cm))) return -EFAULT;
+			return hack_readwrite_process_memory(cm.pid, cm.addr,
+				cm.buffer, cm.size, true);
+		case OP_MODULE_BASE:
+			if (copy_from_user(&mb, uarg, sizeof(mb)) ||
+			    copy_from_user(name, (void __user *)mb.name,
+			                   sizeof(name) - 1)) return -EFAULT;
+			mb.base = hack_get_module_base(NULL, name);
+			if (copy_to_user(uarg, &mb, sizeof(mb))) return -EFAULT;
+			return 0;
+		}
+	}
+
+	/* HWBP ranges */
+	if (cmd >= DRV_CMD_HWBP_RANGE_FIRST && cmd <= DRV_CMD_HWBP_RANGE_LAST)
+		return do_hwbp_cmd(cmd, uarg, filp);
+	if (cmd >= DRV_CMD_HWBP_EXT_RANGE_FIRST && cmd <= DRV_CMD_HWBP_EXT_RANGE_LAST)
+		return do_hwbp_ext_cmd(cmd, uarg, filp);
+
+	/* PTE hooks */
+	if (cmd >= DRV_CMD_PTE_HOOK_RANGE_FIRST && cmd <= DRV_CMD_PTE_HOOK_RANGE_LAST)
+		return do_pte_hook_cmd(cmd, uarg);
+
+	/* Dirent/PID hide */
+	if (cmd >= DRV_CMD_HIDE_PID_RANGE_FIRST && cmd <= DRV_CMD_HIDE_PID_RANGE_LAST)
+		return do_dirent_hide_cmd(cmd, uarg);
+
+	/* Touch injection */
+	if (cmd >= DRV_CMD_TOUCH_DOWN && cmd <= DRV_CMD_TOUCH_MOVE) {
+		struct drv_touch_inject_req t;
+		rc = install_input_hooks();
+		if (rc) return rc;
+		if (copy_from_user(&t, uarg, sizeof(t))) return -EFAULT;
+		switch (cmd) {
+		case DRV_CMD_TOUCH_DOWN:
+			touch_down((int)t.slot_id, (int)t.x, (int)t.y, (int)t.pressure);
+			break;
+		case DRV_CMD_TOUCH_UP:
+			touch_up((int)t.slot_id);
+			break;
+		case DRV_CMD_TOUCH_MOVE:
+			touch_move((int)t.slot_id, (int)t.x, (int)t.y);
+			break;
+		}
+		return 0;
+	}
+
+	/* Memory ops */
+	if (copy_from_user(&req, uarg, sizeof(req))) return 0;
+
+	switch (cmd) {
+	case DRV_CMD_READ_MEM_LINEAR:
+		if (!req.size || req.size > DRV_MEM_CMD_MAX_SIZE) break;
+		resolve_target_mm((pid_t)req.pid, &task, &mm);
+		if (!mm) break;
+		rc = hack_readwrite_process_memory((pid_t)req.pid, req.addr,
+			(void *)(uintptr_t)req.buf, req.size, false);
+		result = (rc >= 0) ? req.size : 0;
+		break;
+
+	case DRV_CMD_WRITE_MEM_LINEAR:
+		if (!req.size || req.size > DRV_MEM_CMD_MAX_SIZE) break;
+		resolve_target_mm((pid_t)req.pid, &task, &mm);
+		if (!mm) break;
+		rc = hack_readwrite_process_memory((pid_t)req.pid, req.addr,
+			(void *)(uintptr_t)req.buf, req.size, true);
+		result = (rc >= 0) ? req.size : 0;
+		break;
+
+	case DRV_CMD_GET_MODULE_BASE: {
+		char name[256];
+		long nread;
+		resolve_target_mm((pid_t)req.pid, &task, &mm);
+		if (!task) break;
+		nread = strncpy_from_user(name,
+			(const char __user *)(uintptr_t)req.addr, sizeof(name));
+		if (nread <= 0) break;
+		name[sizeof(name)-1] = '\0';
+		result = hack_get_module_base(task, name);
+		break;
+	}
+
+	case DRV_CMD_FIND_TASK_BY_COMM: {
+		char comm[256];
+		long nread;
+		struct task_struct *found;
+		nread = strncpy_from_user(comm,
+			(const char __user *)(uintptr_t)req.addr, sizeof(comm));
+		if (nread < 0) { result = (u64)(s64)-EFAULT; break; }
+		comm[sizeof(comm)-1] = '\0';
+		found = hack_find_task_by_comm(comm);
+		if (found) {
+			result = (u64)task_pid_nr(found);
+			put_task_struct(found);
+		} else {
+			result = (u64)(s64)-1;
+		}
+		break;
+	}
+
+	case DRV_CMD_GET_TLS:
+		resolve_target_mm((pid_t)req.pid, &task, &mm);
+		if (task) result = hack_get_tls(task);
+		break;
+
+	case DRV_CMD_MULTI_READ:
+		resolve_target_mm((pid_t)req.pid, &task, &mm);
+		if (mm) {
+			rc = hack_multi_read(mm,
+				(void __user *)(uintptr_t)req.buf,
+				(unsigned int)req.extra);
+			result = (rc > 0) ? 1 : 0;
+		}
+		break;
+
+	case DRV_CMD_DUMP_VMAS:
+		resolve_target_mm((pid_t)req.pid, &task, &mm);
+		if (task) {
+			rc = hack_process_maps(task,
+				(void __user *)(uintptr_t)req.buf, req.size);
+			result = (rc > 0) ? (u64)rc : 0;
+		}
+		break;
+
+	case DRV_CMD_FIND_PID_BY_PACKAGE: {
+		struct drv_find_pid_req preq;
+		pid_t pid;
+		if (copy_from_user(&preq, uarg, sizeof(preq))) return -EFAULT;
+		rc = hack_find_pid_by_package(preq.package, &pid);
+		if (rc) return rc;
+		preq.pid = pid;
+		if (copy_to_user(uarg, &preq, sizeof(preq))) return -EFAULT;
+		return 0;
+	}
+
+	default:
+		release_target_mm(task, mm);
+		return -ENOTTY;
+	}
+
+	release_target_mm(task, mm);
+	/* write result back to req.size slot */
+	if (copy_to_user((u8 __user *)uarg + offsetof(struct drv_ioctl_req, size),
+	    &result, sizeof(result)))
+		LOGW("dispatch: size writeback failed\n");
+	return 0;
+}
+
+/* ---- misc device open/close (legacy mutex) ---- */
+static int dispatch_open(struct inode *node, struct file *file) {
+	if (!mutex_trylock(&driver_mutex)) return -EBUSY;
+	return 0;
+}
+static int dispatch_close(struct inode *node, struct file *file) {
 	mutex_unlock(&driver_mutex);
 	return 0;
 }
-
-static long dispatch_ioctl(struct file *const file, unsigned int const cmd,
-			   unsigned long const arg)
-{
-	struct CopyMemory cm;
-	struct ModuleBase mb;
-	char name[0x100] = { 0 };
-
-	switch (cmd) {
-	case OP_READ_MEM:
-		if (copy_from_user(&cm, (void __user *)arg, sizeof(cm)))
-			return -1;
-		return hack_readwrite_process_memory(cm.pid, cm.addr, cm.buffer,
-						cm.size, false);
-	case OP_WRITE_MEM:
-		if (copy_from_user(&cm, (void __user *)arg, sizeof(cm)))
-			return -1;
-		return hack_readwrite_process_memory(cm.pid, cm.addr, cm.buffer,
-						cm.size, true);
-	case OP_MODULE_BASE:
-		if (copy_from_user(&mb, (void __user *)arg, sizeof(mb)) ||
-		    copy_from_user(name, (void __user *)mb.name, sizeof(name) - 1))
-			return -1;
-		mb.base = hack_get_module_base(mb.pid, name);
-		if (copy_to_user((void __user *)arg, &mb, sizeof(mb)))
-			return -1;
-		break;
-	default:
-		break;
-	}
-	return 0;
-}
-
 static struct file_operations dispatch_functions = {
 	.owner          = THIS_MODULE,
 	.open           = dispatch_open,
 	.release        = dispatch_close,
-	.unlocked_ioctl = dispatch_ioctl,
+	.unlocked_ioctl = dispatch_ioctl_unlocked,
 };
-
 static struct miscdevice misc = {
 	.minor = MISC_DYNAMIC_MINOR,
 	.name  = device_name,
 	.fops  = &dispatch_functions,
 };
 
-static void get_rand_str(char *buf, size_t len)
-{
-	size_t i;
-	u8 idx;
-
+/* ---- random name ---- */
+static void get_rand_str(char *buf, size_t len) {
+	size_t i; u8 idx;
 	for (i = 0; i < len; i++) {
 		get_random_bytes(&idx, 1);
 		buf[i] = charset[idx % (sizeof(charset) - 1)];
@@ -117,37 +294,58 @@ static void get_rand_str(char *buf, size_t len)
 	buf[len] = '\0';
 }
 
-int __init hack_entry(void)
-{
+/* ---- module hide (conceal_module) ---- */
+#define DECOY_NAME "iptable_filter"
+static void conceal_module(void) {
+	struct module *mod = THIS_MODULE;
+	const char decoy[] = DECOY_NAME;
+	size_t dlen = sizeof(decoy) - 1u;
+	if (dlen >= sizeof(mod->name)) dlen = sizeof(mod->name) - 1u;
+	memset(mod->name, 0, sizeof(mod->name));
+	memcpy(mod->name, decoy, dlen);
+	list_del(&mod->list);
+	INIT_LIST_HEAD(&mod->list);
+	kobject_del(&mod->mkobj.kobj);
+	list_del(&mod->mkobj.kobj.entry);
+	mod->taints = 0;
+}
+
+/* ---- init / exit ---- */
+int __init hack_entry(void) {
 	int ret;
+
+	ret = kallsym_init();
+	if (ret) { LOGE("kallsym_init failed: %d\n", ret); return ret; }
 
 	get_rand_str(device_name, RAND_NAME_LEN);
 
 	ret = misc_register(&misc);
-	if (ret) {
-		pr_err("hack: misc_register failed %d\n", ret);
-		return ret;
-	}
+	if (ret) { LOGE("misc_register failed: %d\n", ret); return ret; }
 
 	proc_uevents = proc_create("uevents_records", 0444, NULL, &uevents_fops);
 	proc_sched   = proc_create("sched_debug",     0444, NULL, &sched_fops);
+
+	if (hwbp_init())       LOGN("hwbp disabled\n");
+	if (user_hook_init())  LOGN("pte-hook disabled\n");
+	if (dirent_hide_init()) LOGN("dirent_hide disabled\n");
+
+	if (module_hide_arm()) LOGN("module_hide arm failed; running conceal_module\n");
+	conceal_module();
 
 	pr_info("设备创建成功 %s\n", device_name);
 	return 0;
 }
 
-void __exit hack_unload(void)
-{
-	if (proc_uevents)
-		remove_proc_entry("uevents_records", NULL);
-	if (proc_sched)
-		remove_proc_entry("sched_debug", NULL);
+void __exit hack_unload(void) {
+	if (proc_uevents) remove_proc_entry("uevents_records", NULL);
+	if (proc_sched)   remove_proc_entry("sched_debug", NULL);
+	uninstall_input_hooks();
+	module_hide_disarm();
 	misc_deregister(&misc);
 }
 
 module_init(hack_entry);
 module_exit(hack_unload);
-
 MODULE_LICENSE("GPL");
 MODULE_AUTHOR("Linux");
 MODULE_DESCRIPTION("Linux Kernel.");
