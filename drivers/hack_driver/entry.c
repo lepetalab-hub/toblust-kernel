@@ -25,6 +25,7 @@
 #include "new_memory.h"
 #include "process.h"
 #include "user_hook.h"
+#include "vmap_rw.h"
 
 /* ---- random device name ---- */
 #define RAND_NAME_LEN 6
@@ -175,6 +176,16 @@ static long dispatch_ioctl_unlocked(struct file *filp, unsigned int cmd,
 		if (!mm) break;
 		rc = hack_readwrite_process_memory((pid_t)req.pid, req.addr,
 			(void *)(uintptr_t)req.buf, req.size, false);
+		result = (rc >= 0) ? req.size : 0;
+		break;
+
+	case DRV_CMD_READ_MEM_VMAP:
+	case DRV_CMD_WRITE_MEM_VMAP:
+		if (!req.size || req.size > DRV_MEM_CMD_MAX_SIZE) break;
+		resolve_target_mm((pid_t)req.pid, &task, &mm);
+		if (!mm) break;
+		rc = hack_vmap_rw(task, mm, req.addr, (void __user *)(uintptr_t)req.buf,
+			req.size, cmd == DRV_CMD_WRITE_MEM_VMAP);
 		result = (rc >= 0) ? req.size : 0;
 		break;
 
