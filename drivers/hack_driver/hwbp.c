@@ -3,6 +3,8 @@
 // 4.19 uses down_read(&mm->mmap_sem) instead of mmap_read_lock().
 // register_user_hw_breakpoint() signature: (attr, handler, ctx, task).
 #include <linux/errno.h>
+#include <linux/ktime.h>
+#include <linux/sched/mm.h>
 #include <linux/fs.h>
 #include <linux/hw_breakpoint.h>
 #include <linux/kernel.h>
