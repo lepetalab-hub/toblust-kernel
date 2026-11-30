@@ -4,8 +4,12 @@
  * map it into kernel VA with vmap(), copy, unmap, release.
  * 4.19 API: get_user_pages_remote(tsk, mm, start, nr, flags, pages, vmas, locked).
  */
+#include <linux/errno.h>
 #include <linux/mm.h>
+#include <linux/pagemap.h>
 #include <linux/highmem.h>
+#include <linux/rwsem.h>
+#include <linux/uaccess.h>
 #include <linux/vmalloc.h>
 #include "log.h"
 #include "vmap_rw.h"

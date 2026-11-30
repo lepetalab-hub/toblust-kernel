@@ -6,6 +6,8 @@
  */
 #include <linux/delay.h>
 #include <linux/sched.h>
+#include <linux/sched/task.h>
+#include <linux/spinlock.h>
 #include <linux/workqueue.h>
 #include "auto_target.h"
 #include "log.h"
