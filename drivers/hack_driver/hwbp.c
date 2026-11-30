@@ -29,6 +29,9 @@
 #include "hwbp.h"
 #include "kallsym.h"
 #include "log.h"
+#if LINUX_VERSION_CODE < KERNEL_VERSION(5, 1, 0)
+#define kernel_siginfo siginfo_t
+#endif
 
 /* 4.19 uses mmap_sem; 5.8+ uses mmap_lock. */
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 8, 0)
