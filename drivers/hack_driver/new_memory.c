@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0
 // New memory ops ported from Ghopp3r — 4.19 compat.
 #include <linux/dcache.h>
+#include <linux/sched/signal.h>
 #include <linux/fs.h>
 #include <linux/kernel.h>
 #include <linux/mm.h>
