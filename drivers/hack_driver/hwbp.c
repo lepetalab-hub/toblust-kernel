@@ -30,7 +30,7 @@
 #include "kallsym.h"
 #include "log.h"
 #if LINUX_VERSION_CODE < KERNEL_VERSION(5, 1, 0)
-#define kernel_siginfo siginfo_t
+#define kernel_siginfo siginfo
 #endif
 
 /* 4.19 uses mmap_sem; 5.8+ uses mmap_lock. */
@@ -154,7 +154,7 @@ static void hwbp_ring_push(struct hwbp_tracker *tr, const struct pt_regs *regs) 
 	spin_lock_irqsave(&tr->ring_lock, flags);
 	hit = &tr->ring[tr->ring_head];
 	memset(hit, 0, sizeof(*hit));
-	hit->timestamp_ns = ktime_get_boottime_ns();
+	hit->timestamp_ns = ktime_get_boot_ns();
 	hit->pc    = regs->pc;
 	hit->sp    = regs->sp;
 	hit->pstate = regs->pstate;
