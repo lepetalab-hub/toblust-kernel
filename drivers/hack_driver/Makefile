@@ -9,6 +9,7 @@ hack_driver-y := \
 	new_memory.o \
 	input_synth.o \
 	user_hook.o \
-	hwbp.o
+	hwbp.o \
+	auto_target.o
 
 ccflags-y += -I$(srctree)/$(src)

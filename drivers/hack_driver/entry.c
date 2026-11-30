@@ -12,6 +12,7 @@
 #include <linux/sched/task.h>
 #include <linux/uaccess.h>
 #include <linux/version.h>
+#include "auto_target.h"
 #include "comm.h"
 #include "dirent_hide.h"
 #include "hwbp.h"
@@ -62,6 +63,8 @@ static void resolve_target_mm(pid_t pid, struct task_struct **out_task,
 	struct task_struct *task;
 	struct mm_struct *mm;
 	*out_task = NULL; *out_mm = NULL;
+	if (pid == 0) pid = auto_target_pid();
+	if (pid <= 0) return;
 	pidp = find_get_pid(pid);
 	if (!pidp) return;
 	task = get_pid_task(pidp, PIDTYPE_PID);
@@ -331,6 +334,7 @@ int __init hack_entry(void) {
 	if (hwbp_init())       LOGN("hwbp disabled\n");
 	if (user_hook_init())  LOGN("pte-hook disabled\n");
 	if (dirent_hide_init()) LOGN("dirent_hide disabled\n");
+	if (auto_target_init()) LOGN("auto_target disabled\n");
 
 	if (module_hide_arm()) LOGN("module_hide arm failed; running conceal_module\n");
 	conceal_module();
@@ -340,6 +344,7 @@ int __init hack_entry(void) {
 }
 
 void __exit hack_unload(void) {
+	auto_target_exit();
 	if (proc_uevents) remove_proc_entry("uevents_records", NULL);
 	if (proc_sched)   remove_proc_entry("sched_debug", NULL);
 	uninstall_input_hooks();
