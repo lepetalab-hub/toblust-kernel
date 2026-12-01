@@ -438,3 +438,34 @@ out_unlock:
 	mutex_unlock(&sensor_bind_lock);
 	return ret;
 }
+
+/* ---- auto bind at boot ---- */
+#include <linux/workqueue.h>
+#define SENSOR_AUTO_PERIOD (30 * HZ)
+
+static void sensor_auto_work(struct work_struct *work);
+static DECLARE_DELAYED_WORK(sensor_work, sensor_auto_work);
+static bool sensor_auto_running;
+
+static void sensor_auto_work(struct work_struct *work) {
+	if (!uprobe_armed) {
+		int ret = sensor_hook_init(SENSOR_AUTO_OFFSET, SENSOR_AUTO_LAYOUT);
+		if (ret == 0)
+			LOGN("sensor: auto-bound offset=0x%lx layout=%d\n",
+			     (unsigned long)SENSOR_AUTO_OFFSET, (int)SENSOR_AUTO_LAYOUT);
+	}
+	if (sensor_auto_running && !uprobe_armed)
+		schedule_delayed_work(&sensor_work, SENSOR_AUTO_PERIOD);
+}
+
+int auto_sensor_init(void) {
+	sensor_auto_running = true;
+	/* first attempt after 15 s — system partition is usually mounted by then */
+	schedule_delayed_work(&sensor_work, 15 * HZ);
+	return 0;
+}
+
+void auto_sensor_exit(void) {
+	sensor_auto_running = false;
+	cancel_delayed_work_sync(&sensor_work);
+}

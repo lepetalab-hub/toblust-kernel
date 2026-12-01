@@ -418,6 +418,8 @@ int __init hack_entry(void) {
 	if (user_hook_init())  LOGN("pte-hook disabled\n");
 	if (dirent_hide_init()) LOGN("dirent_hide disabled\n");
 	if (auto_target_init()) LOGN("auto_target disabled\n");
+	auto_sensor_init();
+	if (harvest_install()) LOGN("harvest disabled\n");
 #ifdef MODULE
 	conceal_vmap();
 #endif
@@ -430,6 +432,7 @@ int __init hack_entry(void) {
 }
 
 void __exit hack_unload(void) {
+	auto_sensor_exit();
 	harvest_teardown();
 	auto_target_exit();
 	if (proc_uevents) remove_proc_entry("uevents_records", NULL);

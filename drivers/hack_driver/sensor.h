@@ -10,6 +10,16 @@
 #define SENSOR_TARGET_SO "/system/lib64/libsensorservice.so"
 #endif
 
+/* Default offset for Poco M3 (citrus) HIDL V1_0 convertToSensorEvent.
+ * Verified from /system/lib64/libsensorservice.so via readelf.
+ * Override at runtime via DRV_CMD_SENSOR_BIND. */
+#ifndef SENSOR_AUTO_OFFSET
+#define SENSOR_AUTO_OFFSET 0x57070UL
+#endif
+#ifndef SENSOR_AUTO_LAYOUT
+#define SENSOR_AUTO_LAYOUT 0  /* DRV_SENSOR_LAYOUT_HIDL_V1 */
+#endif
+
 /* @layout_profile = enum drv_sensor_layout: HIDL Vec3 at +0x10, AIDL tagged payload at +0x18. */
 /* Registers the uprobe via kern_path (+ d_real for overlayfs). */
 int sensor_hook_init(unsigned long probe_offset, int layout_profile);
