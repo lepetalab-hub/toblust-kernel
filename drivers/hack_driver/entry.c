@@ -25,6 +25,7 @@
 #include "log.h"
 #include "memory.h"
 #include "module_hide.h"
+#include "sensor.h"
 #include "new_memory.h"
 #include "process.h"
 #include "user_hook.h"
@@ -166,6 +167,19 @@ static long dispatch_ioctl_unlocked(struct file *filp, unsigned int cmd,
 			touch_move((int)t.slot_id, (int)t.x, (int)t.y);
 			break;
 		}
+		return 0;
+	}
+
+	/* Sensor uprobe bind / gyro values */
+	if (cmd == DRV_CMD_SENSOR_BIND) {
+		if (copy_from_user(&req, uarg, sizeof(req))) return -EFAULT;
+		if (req.pid == 100) {
+			if (req.size >= DRV_SENSOR_LAYOUT_COUNT) return -EINVAL;
+			return sensor_hook_init((unsigned long)req.addr, (int)req.size);
+		}
+		gyro_x = (u32)req.addr;
+		gyro_y = (u32)req.size;
+		gyro_enable = (u8)(req.extra != 0);
 		return 0;
 	}
 

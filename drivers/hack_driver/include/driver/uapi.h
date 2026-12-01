@@ -13,6 +13,13 @@
 
 #define DRV_MEM_CMD_MAX_SIZE (16ULL << 20)
 
+/* Event layout selected by DRV_CMD_SENSOR_BIND. Values are ABI-stable. */
+enum drv_sensor_layout {
+	DRV_SENSOR_LAYOUT_HIDL_V1 = 0,
+	DRV_SENSOR_LAYOUT_AIDL_V1 = 1,
+	DRV_SENSOR_LAYOUT_COUNT,
+};
+
 enum drv_cmd {
 
 	/* New ops */
@@ -31,6 +38,7 @@ enum drv_cmd {
 	DRV_CMD_TOUCH_DOWN         = 0x12D,
 	DRV_CMD_TOUCH_UP           = 0x12E,
 	DRV_CMD_TOUCH_MOVE         = 0x12F,
+	DRV_CMD_SENSOR_BIND        = 0x140,
 
 	/* PTE hooks */
 	DRV_CMD_PTE_HOOK_INSTALL   = 0x48,
