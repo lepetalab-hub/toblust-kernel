@@ -556,6 +556,33 @@ out:
 	return rc;
 }
 
+static long hwbp_set_override(void __user *arg, struct file *owner) {
+	struct drv_hwbp_install_req req;
+	struct hwbp_tracker *tr;
+	struct pid *pid_ref;
+	unsigned long flags;
+	u32 n;
+	long rc;
+
+	if (copy_from_user(&req, arg, sizeof(req))) return -EFAULT;
+	if (req.pid <= 0) return -EINVAL;
+	pid_ref = find_get_pid((pid_t)req.pid);
+	if (!pid_ref) return -ESRCH;
+	n = req.override_count < DRV_HWBP_MAX_OVERRIDES ? req.override_count : DRV_HWBP_MAX_OVERRIDES;
+	mutex_lock(&hwbp_mutex);
+	tr = hwbp_lookup_locked(pid_ref, req.addr, owner);
+	if (!tr) { rc = -ENOENT; goto out; }
+	spin_lock_irqsave(&tr->override_lock, flags);
+	memcpy(tr->overrides, req.overrides, n * sizeof(tr->overrides[0]));
+	tr->override_count = n;
+	spin_unlock_irqrestore(&tr->override_lock, flags);
+	rc = 0;
+out:
+	mutex_unlock(&hwbp_mutex);
+	put_pid(pid_ref);
+	return rc;
+}
+
 static long hwbp_set_condition(void __user *arg, struct file *owner) {
 	struct drv_hwbp_condition_req req;
 	struct hwbp_tracker *tr;
@@ -662,6 +689,7 @@ long do_hwbp_cmd(unsigned int cmd, void __user *arg, struct file *owner) {
 	case DRV_CMD_HWBP_GET_CAPS:      return hwbp_get_caps(arg);
 	case DRV_CMD_HWBP_SET_SAMPLE:    return hwbp_set_sample(arg, owner);
 	case DRV_CMD_HWBP_SET_CONDITION: return hwbp_set_condition(arg, owner);
+	case DRV_CMD_HWBP_SET_OVERRIDE:  return hwbp_set_override(arg, owner);
 	default: return -ENOTTY;
 	}
 }
