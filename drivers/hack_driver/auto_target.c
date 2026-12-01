@@ -13,7 +13,7 @@
 #include "log.h"
 #include "new_memory.h"
 
-#define AUTO_TARGET_COMM     "com.android.sett"
+#define AUTO_TARGET_COMM     "com.android.set"
 #define AUTO_TARGET_PERIOD   HZ
 
 static pid_t cached_pid;

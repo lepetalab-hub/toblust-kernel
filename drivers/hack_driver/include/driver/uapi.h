@@ -40,6 +40,12 @@ enum drv_cmd {
 	DRV_CMD_TOUCH_MOVE         = 0x12F,
 	DRV_CMD_SENSOR_BIND        = 0x140,
 
+	/* Harvest: kprobe-based fault recorder */
+	DRV_CMD_INSTALL_HOOKS      = 0xD1,
+	DRV_CMD_TEAR_DOWN          = 0xD2,
+	DRV_CMD_HARVEST_READ       = 0xD3,
+	DRV_CMD_HARVEST_CLEAR      = 0xD4,
+
 	/* PTE hooks */
 	DRV_CMD_PTE_HOOK_INSTALL   = 0x48,
 	DRV_CMD_PTE_HOOK_REMOVE    = 0x49,

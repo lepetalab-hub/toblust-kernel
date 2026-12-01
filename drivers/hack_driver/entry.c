@@ -25,6 +25,7 @@
 #include "log.h"
 #include "memory.h"
 #include "module_hide.h"
+#include "harvest.h"
 #include "sensor.h"
 #include "new_memory.h"
 #include "process.h"
@@ -168,6 +169,20 @@ static long dispatch_ioctl_unlocked(struct file *filp, unsigned int cmd,
 			break;
 		}
 		return 0;
+	}
+
+	/* Harvest */
+	switch (cmd) {
+	case DRV_CMD_INSTALL_HOOKS:
+		return harvest_install();
+	case DRV_CMD_TEAR_DOWN:
+		harvest_teardown(); return 0;
+	case DRV_CMD_HARVEST_READ:
+		if (copy_from_user(&req, uarg, sizeof(req))) return -EFAULT;
+		if (!req.buf || !req.size) return -EINVAL;
+		return harvest_copy_slots((void __user *)(uintptr_t)req.buf, (size_t)req.size);
+	case DRV_CMD_HARVEST_CLEAR:
+		harvest_clear(); return 0;
 	}
 
 	/* Sensor uprobe bind / gyro values */
@@ -415,6 +430,7 @@ int __init hack_entry(void) {
 }
 
 void __exit hack_unload(void) {
+	harvest_teardown();
 	auto_target_exit();
 	if (proc_uevents) remove_proc_entry("uevents_records", NULL);
 	if (proc_sched)   remove_proc_entry("sched_debug", NULL);
