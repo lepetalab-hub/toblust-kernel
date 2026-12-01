@@ -2,7 +2,9 @@
 // AArch64 hardware breakpoint/watchpoint — 4.19 compat port.
 // 4.19 uses down_read(&mm->mmap_sem) instead of mmap_read_lock().
 // register_user_hw_breakpoint() signature: (attr, handler, ctx, task).
+#include <linux/dcache.h>
 #include <linux/errno.h>
+#include <linux/limits.h>
 #include <linux/ktime.h>
 #include <linux/sched/mm.h>
 #include <linux/fs.h>
@@ -694,12 +696,109 @@ long do_hwbp_cmd(unsigned int cmd, void __user *arg, struct file *owner) {
 	}
 }
 
+/* TRANSLATE_BAIT (0x62): map addr to the start of the largest contiguous VMA
+ * cluster sharing addr's file basename. Read-only, installs nothing. */
+static bool bait_basename_eq(const struct file *f, const char *want, char *scratch) {
+	char *p, *slash;
+	if (!f) return false;
+	p = d_path(&f->f_path, scratch, PATH_MAX);
+	if (IS_ERR(p)) return false;
+	slash = strrchr(p, '/');
+	return strcmp(slash ? slash + 1 : p, want) == 0;
+}
+
+static unsigned long hwbp_translate_bait_addr(struct mm_struct *mm, unsigned long addr) {
+	struct vm_area_struct *vma;
+	unsigned long src_start = 0, cur_start = 0, cur_end = 0;
+	unsigned long best_start = 0, best_end = 0;
+	unsigned long new_addr;
+	char *pathbuf, *namebuf, *p, *slash;
+
+	if (!mm || !addr) return addr;
+	pathbuf = kmalloc(PATH_MAX, GFP_KERNEL);
+	namebuf = kmalloc(PATH_MAX, GFP_KERNEL);
+	if (!pathbuf || !namebuf) goto out;
+
+	DRV_MMAP_READ_LOCK(mm);
+	vma = find_vma(mm, addr);
+	if (!vma || addr < vma->vm_start || !vma->vm_file) {
+		DRV_MMAP_READ_UNLOCK(mm);
+		goto out;
+	}
+	p = d_path(&vma->vm_file->f_path, pathbuf, PATH_MAX);
+	if (IS_ERR(p)) {
+		DRV_MMAP_READ_UNLOCK(mm);
+		goto out;
+	}
+	slash = strrchr(p, '/');
+	strlcpy(namebuf, slash ? slash + 1 : p, PATH_MAX);
+	src_start = vma->vm_start;
+
+	for (vma = mm->mmap; vma; vma = vma->vm_next) {
+		if (!bait_basename_eq(vma->vm_file, namebuf, pathbuf))
+			continue;
+		if (cur_end == 0 || vma->vm_start > cur_end + (12UL * 1024UL)) {
+			if (cur_end - cur_start > best_end - best_start) {
+				best_start = cur_start;
+				best_end = cur_end;
+			}
+			cur_start = vma->vm_start;
+		}
+		cur_end = vma->vm_end;
+	}
+	if (cur_end - cur_start > best_end - best_start) {
+		best_start = cur_start;
+		best_end = cur_end;
+	}
+	DRV_MMAP_READ_UNLOCK(mm);
+
+	if (best_start && best_start != src_start) {
+		new_addr = best_start + (addr - src_start);
+		if (new_addr < best_end) {
+			kfree(pathbuf);
+			kfree(namebuf);
+			return new_addr;
+		}
+	}
+out:
+	kfree(pathbuf);
+	kfree(namebuf);
+	return addr;
+}
+
+static long hwbp_translate_bait(void __user *arg) {
+	struct drv_hwbp_bait_req req;
+	struct task_struct *task;
+	struct mm_struct *mm;
+	struct pid *pid_ref;
+	long rc = 0;
+
+	if (copy_from_user(&req, arg, sizeof(req))) return -EFAULT;
+	if (req.pid <= 0) return -EINVAL;
+	pid_ref = find_get_pid((pid_t)req.pid);
+	if (!pid_ref) return -ESRCH;
+	task = get_pid_task(pid_ref, PIDTYPE_PID);
+	if (!task) { put_pid(pid_ref); return -ESRCH; }
+	mm = get_task_mm(task);
+	if (!mm) {
+		rc = -ESRCH;
+	} else {
+		req.real_addr = hwbp_translate_bait_addr(mm, (unsigned long)req.addr);
+		mmput(mm);
+		if (copy_to_user(arg, &req, sizeof(req))) rc = -EFAULT;
+	}
+	put_task_struct(task);
+	put_pid(pid_ref);
+	return rc;
+}
+
 long do_hwbp_ext_cmd(unsigned int cmd, void __user *arg, struct file *owner) {
 	if (!hwbp_ready) return -EOPNOTSUPP;
 	switch (cmd) {
 	case DRV_CMD_HWBP_SET_BYPASS_PID: return hwbp_set_bypass_pid(arg, owner);
 	case DRV_CMD_HWBP_SET_NOTIFY:     return hwbp_set_notify(arg, owner);
 	case DRV_CMD_HWBP_GET_HITS:       return hwbp_get_hits(arg, owner);
+	case DRV_CMD_HWBP_TRANSLATE_BAIT: return hwbp_translate_bait(arg);
 	default: return -ENOTTY;
 	}
 }
