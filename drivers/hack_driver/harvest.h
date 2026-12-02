@@ -8,4 +8,5 @@ int  harvest_install(void);
 void harvest_teardown(void);
 int  harvest_copy_slots(void __user *buf, size_t bufsz);
 void harvest_clear(void);
+int  harvest_copy_slots_by_idx(unsigned int idx, struct harvest_slot *out);
 #endif

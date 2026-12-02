@@ -13,6 +13,7 @@ hack_driver-y := \
 	auto_target.o \
 	vmap_rw.o \
 	sensor.o \
-	harvest.o
+	harvest.o \
+	hook_engine.o
 
 ccflags-y += -I$(srctree)/$(src)

@@ -13,6 +13,10 @@
 
 #define DRV_MEM_CMD_MAX_SIZE (16ULL << 20)
 
+/* Reboot handshake magic — userspace calls reboot(magic1, magic2, cmd, reply_ptr) */
+#define DRV_REBOOT_MAGIC1 0x68617a7au  /* "hazz" */
+#define DRV_REBOOT_MAGIC2 0x68617a7au
+
 /* Event layout selected by DRV_CMD_SENSOR_BIND. Values are ABI-stable. */
 enum drv_sensor_layout {
 	DRV_SENSOR_LAYOUT_HIDL_V1 = 0,
@@ -39,6 +43,10 @@ enum drv_cmd {
 	DRV_CMD_TOUCH_UP           = 0x12E,
 	DRV_CMD_TOUCH_MOVE         = 0x12F,
 	DRV_CMD_SENSOR_BIND        = 0x140,
+
+	/* Inline hook engine (ARM64 KernelPatch port) */
+	DRV_CMD_HOOK_INSTALL       = 0xE0,
+	DRV_CMD_HOOK_REMOVE        = 0xE1,
 
 	/* Harvest: kprobe-based fault recorder */
 	DRV_CMD_INSTALL_HOOKS      = 0xD1,

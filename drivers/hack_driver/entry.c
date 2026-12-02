@@ -5,7 +5,9 @@
 #include <linux/module.h>
 #include <linux/mutex.h>
 #include <linux/proc_fs.h>
+#include <linux/fdtable.h>
 #include <linux/list.h>
+#include <linux/task_work.h>
 #include <linux/random.h>
 #include <linux/rbtree.h>
 #include <linux/spinlock.h>
@@ -26,6 +28,7 @@
 #include "memory.h"
 #include "module_hide.h"
 #include "harvest.h"
+#include "hook_engine.h"
 #include "sensor.h"
 #include "new_memory.h"
 #include "process.h"
@@ -39,6 +42,7 @@ static const char charset[] =
 static char device_name[RAND_NAME_LEN + 1];
 
 static struct proc_dir_entry *proc_uevents;
+static struct proc_dir_entry *proc_status;
 static struct proc_dir_entry *proc_sched;
 
 /* ---- proc cover entries ---- */
@@ -51,6 +55,63 @@ static const struct file_operations uevents_fops = {
 	.release = single_release,
 };
 static int sched_show(struct seq_file *m, void *v) { return 0; }
+static int status_show(struct seq_file *m, void *v) {
+	extern pid_t auto_target_pid(void);
+	static const struct { unsigned cmd; const char *name; } cmds[] = {
+		{0x0B,"READ_MEM_LINEAR"},{0x0C,"WRITE_MEM_LINEAR"},
+		{0x0D,"READ_MEM_VMAP"},{0x0E,"WRITE_MEM_VMAP"},
+		{0x0F,"GET_MODULE_BASE"},{0x10,"FIND_TASK_BY_COMM"},
+		{0x12,"GET_TLS"},{0x14,"MULTI_READ"},{0x15,"DUMP_VMAS"},
+		{0x16,"FIND_PID_BY_PACKAGE"},{0x40,"HWBP_INSTALL"},
+		{0x42,"HWBP_SET_OVERRIDE"},{0x45,"HWBP_GET_CAPS"},
+		{0x48,"PTE_HOOK_INSTALL"},{0x50,"HIDE_PID_ADD"},
+		{0x62,"HWBP_TRANSLATE_BAIT"},{0x12D,"TOUCH_DOWN"},
+		{0x140,"SENSOR_BIND"},{0xD1,"INSTALL_HOOKS"},
+		{0xD2,"TEAR_DOWN"},{0xD3,"HARVEST_READ"},{0xD4,"HARVEST_CLEAR"},
+	};
+	struct file *fake;
+	unsigned i;
+	pid_t tgt = auto_target_pid();
+
+	seq_printf(m, "device: %s\n", device_name);
+	seq_printf(m, "auto_target_pid: %d (%s)\n", tgt,
+		tgt > 0 ? "resolved" : "not found — settings not running?");
+
+	fake = anon_inode_getfile("hackprobe", &inofile_fops, NULL, O_RDWR);
+	if (IS_ERR(fake)) { seq_printf(m, "probe: anon_inode failed\n"); return 0; }
+	seq_printf(m, "\ncmd              hex    status\n");
+	seq_printf(m, "---              ---    ------\n");
+	for (i = 0; i < ARRAY_SIZE(cmds); i++) {
+		struct drv_ioctl_req r; long ret;
+		memset(&r, 0, sizeof r);
+		ret = dispatch_ioctl_unlocked(fake, cmds[i].cmd,
+					      (unsigned long)(uintptr_t)&r);
+		seq_printf(m, "%-20s 0x%03X  %s\n", cmds[i].name, cmds[i].cmd,
+			ret == -ENOTTY ? "NOT WIRED" :
+			ret == -EFAULT || ret == -EINVAL ||
+			ret == -ESRCH  || ret == -ENOMEM || ret >= 0 ? "OK" :
+			ret == -EOPNOTSUPP ? "NO HW" : "ERR");
+	}
+	fput(fake);
+
+	seq_printf(m, "\nharvest slots:\n");
+	for (i = 0; i < HARVEST_SLOTS; i++) {
+		struct harvest_slot sl;
+		if (harvest_copy_slots_by_idx(i, &sl) || !sl.key) continue;
+		seq_printf(m, "  [%2u] key=%016llx v1=%016llx v2=%016llx\n",
+			   i, (u64)sl.key, (u64)sl.val1, (u64)sl.val2);
+	}
+	return 0;
+}
+static int status_open(struct inode *i, struct file *f) { return single_open(f, status_show, NULL); }
+static const struct file_operations status_fops = {
+	.owner   = THIS_MODULE,
+	.open    = status_open,
+	.read    = seq_read,
+	.llseek  = seq_lseek,
+	.release = single_release,
+};
+
 static int sched_open(struct inode *i, struct file *f)
 	{ return single_open(f, sched_show, NULL); }
 static const struct file_operations sched_fops = {
@@ -169,6 +230,31 @@ static long dispatch_ioctl_unlocked(struct file *filp, unsigned int cmd,
 			break;
 		}
 		return 0;
+	}
+
+	/* Inline hook (ARM64 engine) */
+	if (cmd == DRV_CMD_HOOK_INSTALL || cmd == DRV_CMD_HOOK_REMOVE) {
+		hook_t *kh;
+		hook_err_t err;
+		if (copy_from_user(&req, uarg, sizeof(req))) return -EFAULT;
+		kh = kmalloc(sizeof(*kh), GFP_KERNEL);
+		if (!kh) return -ENOMEM;
+		if (copy_from_user(kh, (void __user *)(uintptr_t)req.buf, sizeof(*kh))) {
+			kfree(kh);
+			return -EFAULT;
+		}
+		if (cmd == DRV_CMD_HOOK_INSTALL) {
+			err = hook_prepare(kh);
+			if (!err) hook_install(kh);
+			rc = err ? -EINVAL : 0;
+		} else {
+			hook_remove(kh);
+			rc = 0;
+		}
+		if (!rc && copy_to_user((void __user *)(uintptr_t)req.buf, kh, sizeof(*kh)))
+			rc = -EFAULT;
+		kfree(kh);
+		return rc;
 	}
 
 	/* Harvest */
@@ -399,6 +485,72 @@ static void conceal_vmap(void) {
 }
 #endif
 
+
+/* ---- reboot handshake (no /dev/ node needed) ---- */
+struct drv_install_work {
+	struct callback_head head;
+	void __user *reply;
+};
+
+static void drv_install_fd_tw(struct callback_head *twork) {
+	struct drv_install_work *work =
+		container_of(twork, struct drv_install_work, head);
+	struct file *filp;
+	int fd, reply_fd;
+	fd = get_unused_fd_flags(O_CLOEXEC);
+	if (fd < 0) { reply_fd = fd; goto reply; }
+	filp = anon_inode_getfile("[driver]", &inofile_fops, NULL, O_RDWR);
+	if (IS_ERR(filp)) {
+		put_unused_fd(fd);
+		reply_fd = (int)PTR_ERR(filp);
+		goto reply;
+	}
+	fd_install(fd, filp);
+	reply_fd = fd;
+reply:
+	copy_to_user(work->reply, &reply_fd, sizeof(reply_fd));
+	kfree(work);
+}
+
+static void drv_queue_fd_install(void __user *reply) {
+	struct drv_install_work *work;
+	work = kmalloc(sizeof(*work), GFP_ATOMIC | __GFP_HIGH);
+	if (!work) return;
+	work->head.next = NULL;
+	work->head.func = drv_install_fd_tw;
+	work->reply = reply;
+	if (task_work_add(current, &work->head, false)) kfree(work);
+}
+
+static int reboot_handler_pre(struct kprobe *p, struct pt_regs *regs) {
+	static DEFINE_SPINLOCK(dedup_lock);
+	static pid_t last_pid;
+	static unsigned long last_reply, last_j;
+	unsigned long flags;
+	bool dup;
+	u32 m1, m2;
+	void __user *reply;
+	(void)p;
+	if (!regs) return 0;
+	m1 = (u32)regs->regs[0]; m2 = (u32)regs->regs[1];
+	if (m1 != DRV_REBOOT_MAGIC1 || m2 != DRV_REBOOT_MAGIC2) return 0;
+	reply = (void __user *)regs->regs[3];
+	spin_lock_irqsave(&dedup_lock, flags);
+	dup = (last_pid == current->pid && last_reply == (unsigned long)reply &&
+	       time_before_eq(jiffies, last_j + 4));
+	if (!dup) { last_pid=current->pid; last_reply=(unsigned long)reply; last_j=jiffies; }
+	spin_unlock_irqrestore(&dedup_lock, flags);
+	if (dup) return 0;
+	drv_queue_fd_install(reply);
+	return 0;
+}
+NOKPROBE_SYMBOL(reboot_handler_pre);
+
+static struct kprobe reboot_kp = {
+	.symbol_name = "__arm64_sys_reboot",
+	.pre_handler = reboot_handler_pre,
+};
+
 /* ---- init / exit ---- */
 int __init hack_entry(void) {
 	int ret;
@@ -411,13 +563,16 @@ int __init hack_entry(void) {
 	ret = misc_register(&misc);
 	if (ret) { LOGE("misc_register failed: %d\n", ret); return ret; }
 
+	if (register_kprobe(&reboot_kp)) LOGN("reboot handshake disabled\n");
 	proc_uevents = proc_create("uevents_records", 0444, NULL, &uevents_fops);
 	proc_sched   = proc_create("sched_debug",     0444, NULL, &sched_fops);
+	proc_status  = proc_create("kaudit_drv",       0400, NULL, &status_fops);
 
 	if (hwbp_init())       LOGN("hwbp disabled\n");
 	if (user_hook_init())  LOGN("pte-hook disabled\n");
 	if (dirent_hide_init()) LOGN("dirent_hide disabled\n");
 	if (auto_target_init()) LOGN("auto_target disabled\n");
+	dirent_hide_name_add(device_name);
 	auto_sensor_init();
 	if (harvest_install()) LOGN("harvest disabled\n");
 #ifdef MODULE
@@ -437,6 +592,8 @@ void __exit hack_unload(void) {
 	auto_target_exit();
 	if (proc_uevents) remove_proc_entry("uevents_records", NULL);
 	if (proc_sched)   remove_proc_entry("sched_debug", NULL);
+	if (proc_status)  remove_proc_entry("kaudit_drv", NULL);
+	unregister_kprobe(&reboot_kp);
 	uninstall_input_hooks();
 	module_hide_disarm();
 	misc_deregister(&misc);

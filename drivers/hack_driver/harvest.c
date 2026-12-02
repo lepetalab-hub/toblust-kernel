@@ -130,6 +130,15 @@ int harvest_copy_slots(void __user *buf, size_t bufsz) {
 	return (int)copy;
 }
 
+int harvest_copy_slots_by_idx(unsigned int idx, struct harvest_slot *out) {
+	unsigned long flags;
+	if (idx >= HARVEST_SLOTS || !out) return -EINVAL;
+	spin_lock_irqsave(&harvest_lock, flags);
+	*out = harvest_data[idx];
+	spin_unlock_irqrestore(&harvest_lock, flags);
+	return 0;
+}
+
 void harvest_clear(void) {
 	unsigned long flags;
 	spin_lock_irqsave(&harvest_lock, flags);
