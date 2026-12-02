@@ -463,6 +463,18 @@ hook_err_t hook_prepare(hook_t *hook) {
 	return HOOK_NO_ERR;
 }
 
+static int write_ro_memory(u64 dst, u32 *src, u64 size)
+{
+	unsigned long addr = (unsigned long)dst;
+	unsigned long numpages = PAGE_ALIGN(size) >> PAGE_SHIFT;
+	int ret;
+	ret = set_memory_rw(addr, numpages);
+	if (ret) return ret;
+	memcpy((void *)dst, src, size);
+	set_memory_ro(addr, numpages);
+	return 0;
+}
+
 /* Apply the trampoline atomically via aarch64_insn_patch_text (stop_machine + IC IALLUIS). */
 /* Fallback closes the I-cache window but NOT torn-fetch; only reached when symbol is unavailable. */
 static void hook_engine_patch_window(u64 dst, u32 *insns, int cnt) {
