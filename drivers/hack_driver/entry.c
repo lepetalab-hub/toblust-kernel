@@ -6,6 +6,9 @@
 #include <linux/mutex.h>
 #include <linux/proc_fs.h>
 #include <linux/fdtable.h>
+#include <linux/slab.h>
+#include <linux/kprobes.h>
+#include <linux/file.h>
 #include <linux/list.h>
 #include <linux/task_work.h>
 #include <linux/random.h>
@@ -54,6 +57,11 @@ static const struct file_operations uevents_fops = {
 	.read    = seq_read,    .llseek  = seq_lseek,
 	.release = single_release,
 };
+/* forward decls needed by status_show and inofile_fops */
+static long dispatch_ioctl_unlocked(struct file *filp, unsigned int cmd,
+	unsigned long arg);
+static const struct file_operations inofile_fops;
+
 static int sched_show(struct seq_file *m, void *v) { return 0; }
 static int status_show(struct seq_file *m, void *v) {
 	extern pid_t auto_target_pid(void);
@@ -153,9 +161,6 @@ static int inofile_release(struct inode *inode, struct file *filp) {
 	hwbp_clear_by_file(filp);
 	return 0;
 }
-
-static long dispatch_ioctl_unlocked(struct file *filp, unsigned int cmd,
-	unsigned long arg);
 
 static const struct file_operations inofile_fops = {
 	.owner          = THIS_MODULE,
@@ -505,7 +510,7 @@ static void drv_install_fd_tw(struct callback_head *twork) {
 		reply_fd = (int)PTR_ERR(filp);
 		goto reply;
 	}
-	fd_install(fd, filp);
+	__fd_install(current->files, fd, filp);
 	reply_fd = fd;
 reply:
 	copy_to_user(work->reply, &reply_fd, sizeof(reply_fd));
@@ -519,7 +524,7 @@ static void drv_queue_fd_install(void __user *reply) {
 	work->head.next = NULL;
 	work->head.func = drv_install_fd_tw;
 	work->reply = reply;
-	if (task_work_add(current, &work->head, false)) kfree(work);
+	if (task_work_add(current, &work->head, true)) kfree(work);
 }
 
 static int reboot_handler_pre(struct kprobe *p, struct pt_regs *regs) {
