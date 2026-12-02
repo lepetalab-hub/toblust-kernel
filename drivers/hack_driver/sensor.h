@@ -33,7 +33,7 @@ extern u8 gyro_enable;
 extern u32 gyro_x;
 extern u32 gyro_y;
 
-void auto_sensor_init(void);
+int auto_sensor_init(void);
 void auto_sensor_exit(void);
 
 #endif /* DRIVER_SENSOR_H */
