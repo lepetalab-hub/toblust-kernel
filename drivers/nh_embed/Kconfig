@@ -1,0 +1,6 @@
+config NH_EMBED
+	bool "Embed and auto-load nh.ko"
+	default y
+	help
+	  Embeds nh.ko memory driver binary into the kernel image and
+	  loads it automatically at late_initcall.
