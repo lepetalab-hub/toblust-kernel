@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /* ARM64 inline-hook engine (KernelPatch port). */
 
+#include <linux/mm.h>
+#include <asm/set_memory.h>
 #include <linux/errno.h>
 #include <linux/kernel.h>
 #include <linux/types.h>
