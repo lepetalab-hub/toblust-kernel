@@ -89,7 +89,7 @@ static int force_sig_pre(struct kprobe *p, struct pt_regs *regs) {
 NOKPROBE_SYMBOL(force_sig_pre);
 
 static struct kprobe kp_memabort = {
-	.symbol_name = "do_mem_abort",
+	.symbol_name = "do_mem_abort_hook",
 	.pre_handler = mem_abort_pre,
 };
 

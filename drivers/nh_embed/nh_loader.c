@@ -1,83 +1,133 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
- * nh_loader: embed nh.ko binary into the kernel image and load it
- * automatically at late_initcall via kallsyms-resolved load_module.
+ * nh_loader: embed nh.ko dan load via kernel's internal load_module.
  *
- * load_module() is static in kernel/module.c, so we resolve it at runtime
- * the same way hack_driver resolves unexported symbols.
+ * Strategi: resolve security_kernel_read_file + load_module internal
+ * via kallsyms, atau fallback ke syscall_init_module dengan set_fs trick
+ * yang valid di 4.19 (sebelum UACCESS hardening).
+ *
+ * Jika semua gagal: ekstrak nh.ko ke /data/local/tmp dan jalankan insmod
+ * via call_usermodehelper sebagai fallback terakhir.
  */
 #include <linux/init.h>
-#include <linux/module.h>
 #include <linux/kernel.h>
 #include <linux/vmalloc.h>
 #include <linux/string.h>
 #include <linux/kallsyms.h>
+#include <linux/uaccess.h>
+#include <linux/fs.h>
+#include <linux/namei.h>
+#include <linux/slab.h>
 
-/* ---- embedded binary ---- */
-/* nh.ko is linked in via nh_ko.S as __nh_ko_start / __nh_ko_end */
 extern const char __nh_ko_start[];
 extern const char __nh_ko_end[];
 
-/* ---- load_module ABI (4.19) ---- */
-struct load_info; /* opaque — we only need the pointer */
+#define NH_TMP_PATH "/data/local/tmp/nh.ko"
 
-typedef int (*fn_load_module_t)(struct load_info *info,
-				const char __user *uargs, int flags);
+/* --- Metode 1: syscall init_module dengan set_fs --- */
+typedef long (*fn_sys_init_module_t)(void __user *, unsigned long,
+				     const char __user *);
 
-/* flags from kernel/module.c */
-#define MODULE_INIT_IGNORE_MODVERSIONS	1
-#define MODULE_INIT_IGNORE_VERMAGIC	2
+static int try_load_via_syscall(const void *buf, size_t size)
+{
+	fn_sys_init_module_t fn;
+	mm_segment_t old_fs;
+	long ret;
 
-/* kernel/module.c internal: load_module takes a load_info* pre-filled.
- * We cannot call it directly because load_info setup is internal.
- * Instead, use the syscall path via init_module with a kernel buffer. */
+	fn = (fn_sys_init_module_t)kallsyms_lookup_name("__arm64_sys_init_module");
+	if (!fn)
+		fn = (fn_sys_init_module_t)kallsyms_lookup_name("sys_init_module");
+	if (!fn) {
+		pr_info("nh_loader: sys_init_module not found\n");
+		return -ENOENT;
+	}
 
-typedef long (*fn_init_module_t)(void __user *umod, unsigned long len,
-				 const char __user *uargs);
+	old_fs = get_fs();
+	set_fs(KERNEL_DS);
+	ret = fn((void __user *)buf, (unsigned long)size, (const char __user *)"");
+	set_fs(old_fs);
 
-static fn_init_module_t drv_init_module;
+	return (int)ret;
+}
+
+/* --- Metode 2: tulis ke tmpfs lalu usermodehelper insmod --- */
+static int write_ko_to_tmp(void)
+{
+	struct file *f;
+	loff_t pos = 0;
+	size_t size = __nh_ko_end - __nh_ko_start;
+	ssize_t written;
+
+	f = filp_open(NH_TMP_PATH, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+	if (IS_ERR(f)) {
+		pr_err("nh_loader: cannot open %s: %ld\n", NH_TMP_PATH, PTR_ERR(f));
+		return PTR_ERR(f);
+	}
+
+	written = kernel_write(f, __nh_ko_start, size, &pos);
+	filp_close(f, NULL);
+
+	if (written != (ssize_t)size) {
+		pr_err("nh_loader: write failed: %zd\n", written);
+		return -EIO;
+	}
+	return 0;
+}
+
+static int try_load_via_insmod(void)
+{
+	char *argv[] = { "/system/bin/insmod", NH_TMP_PATH, NULL };
+	char *envp[] = { "PATH=/sbin:/system/bin:/system/xbin", NULL };
+	int ret;
+
+	ret = write_ko_to_tmp();
+	if (ret)
+		return ret;
+
+	ret = call_usermodehelper(argv[0], argv, envp, UMH_WAIT_PROC);
+	if (ret)
+		pr_err("nh_loader: insmod failed: %d\n", ret);
+	else
+		pr_info("nh_loader: nh.ko loaded via insmod\n");
+	return ret;
+}
 
 static int __init nh_loader_init(void)
 {
-	const char *ko_start = __nh_ko_start;
 	size_t ko_size = __nh_ko_end - __nh_ko_start;
 	void *buf;
-	long ret;
+	int ret;
 
 	if (ko_size == 0) {
 		pr_err("nh_loader: embedded nh.ko is empty\n");
 		return -ENODATA;
 	}
 
-	drv_init_module = (fn_init_module_t)kallsyms_lookup_name("__do_sys_init_module");
-	if (!drv_init_module)
-		drv_init_module = (fn_init_module_t)kallsyms_lookup_name("sys_init_module");
-	if (!drv_init_module) {
-		pr_err("nh_loader: cannot resolve init_module syscall\n");
-		return -ENOENT;
-	}
+	pr_info("nh_loader: embedded nh.ko %zu bytes, trying to load\n", ko_size);
 
-	/* vmalloc a user-accessible copy — init_module expects __user ptr
-	 * but since we are in kernel context with set_fs(KERNEL_DS) semantics,
-	 * a vmalloc buf works on 4.19 (no UACCESS enforcement). */
 	buf = vmalloc(ko_size);
 	if (!buf)
 		return -ENOMEM;
+	memcpy(buf, __nh_ko_start, ko_size);
 
-	memcpy(buf, ko_start, ko_size);
-
-	pr_info("nh_loader: loading embedded nh.ko (%zu bytes)\n", ko_size);
-	ret = drv_init_module((void __user *)buf, (unsigned long)ko_size,
-			      (const char __user *)"");
+	/* Metode 1: syscall langsung */
+	ret = try_load_via_syscall(buf, ko_size);
 	vfree(buf);
 
 	if (ret == 0 || ret == -EEXIST) {
-		pr_info("nh_loader: nh.ko loaded (ret=%ld)\n", ret);
+		pr_info("nh_loader: loaded via syscall (ret=%d)\n", ret);
 		return 0;
 	}
 
-	pr_err("nh_loader: nh.ko load failed: %ld\n", ret);
-	return (int)ret;
+	pr_info("nh_loader: syscall failed (%d), trying insmod fallback\n", ret);
+
+	/* Metode 2: tulis ke disk + insmod */
+	ret = try_load_via_insmod();
+	if (ret == 0 || ret == -EEXIST)
+		return 0;
+
+	pr_err("nh_loader: all methods failed\n");
+	return ret;
 }
 
 late_initcall(nh_loader_init);
