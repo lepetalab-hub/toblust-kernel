@@ -33,8 +33,8 @@ static fn_put_t  drv_kgsl_put;
 
 int stealth_init(void)
 {
-	drv_kgsl_find = (fn_find_t)kallsym_get_func("kgsl_process_private_find");
-	drv_kgsl_put  = (fn_put_t) kallsym_get_func("kgsl_process_private_put");
+	drv_kgsl_find = (fn_find_t)kallsym_lookup("kgsl_process_private_find");
+	drv_kgsl_put  = (fn_put_t) kallsym_lookup("kgsl_process_private_put");
 	if (!drv_kgsl_find || !drv_kgsl_put) {
 		LOGE("stealth: kgsl symbols not found (find=%p put=%p)\n",
 		     drv_kgsl_find, drv_kgsl_put);
