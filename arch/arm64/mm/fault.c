@@ -777,8 +777,8 @@ int handle_guest_sea(phys_addr_t addr, unsigned int esr)
 	return ghes_notify_sea();
 }
 
-void __noinline do_mem_abort_hook(unsigned long addr, unsigned int esr,
-				  struct pt_regs *regs)
+void __attribute__((noinline)) do_mem_abort_hook(unsigned long addr, unsigned int esr,
+					     struct pt_regs *regs)
 {
 	asm volatile("nop" : : "r"(addr), "r"(esr), "r"(regs) : "memory");
 }
