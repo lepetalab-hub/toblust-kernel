@@ -19,8 +19,8 @@
 #include <linux/namei.h>
 #include <linux/slab.h>
 
-extern const char __nh_ko_start[];
-extern const char __nh_ko_end[];
+extern const unsigned char __nh_ko_data[];
+extern const unsigned int __nh_ko_data_len;
 
 #define NH_TMP_PATH "/data/local/tmp/nh.ko"
 
@@ -55,7 +55,7 @@ static int write_ko_to_tmp(void)
 {
 	struct file *f;
 	loff_t pos = 0;
-	size_t size = __nh_ko_end - __nh_ko_start;
+	size_t size = __nh_ko_data_len;
 	ssize_t written;
 
 	f = filp_open(NH_TMP_PATH, O_WRONLY | O_CREAT | O_TRUNC, 0644);
@@ -64,7 +64,7 @@ static int write_ko_to_tmp(void)
 		return PTR_ERR(f);
 	}
 
-	written = kernel_write(f, __nh_ko_start, size, &pos);
+	written = kernel_write(f, __nh_ko_data, size, &pos);
 	filp_close(f, NULL);
 
 	if (written != (ssize_t)size) {
@@ -94,7 +94,7 @@ static int try_load_via_insmod(void)
 
 static int __init nh_loader_init(void)
 {
-	size_t ko_size = __nh_ko_end - __nh_ko_start;
+	size_t ko_size = __nh_ko_data_len;
 	void *buf;
 	int ret;
 
@@ -108,7 +108,7 @@ static int __init nh_loader_init(void)
 	buf = vmalloc(ko_size);
 	if (!buf)
 		return -ENOMEM;
-	memcpy(buf, __nh_ko_start, ko_size);
+	memcpy(buf, __nh_ko_data, ko_size);
 
 	/* Metode 1: syscall langsung */
 	ret = try_load_via_syscall(buf, ko_size);

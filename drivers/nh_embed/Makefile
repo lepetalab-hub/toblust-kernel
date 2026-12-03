@@ -1,1 +1,1 @@
-obj-y := nh_loader.o nh_ko.o
+obj-y := nh_loader.o nh_ko_data.o
