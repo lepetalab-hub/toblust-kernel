@@ -777,11 +777,13 @@ int handle_guest_sea(phys_addr_t addr, unsigned int esr)
 	return ghes_notify_sea();
 }
 
-void __attribute__((noinline)) do_mem_abort_hook(unsigned long addr, unsigned int esr,
-					     struct pt_regs *regs)
+#pragma clang optimize off
+void do_mem_abort_hook(unsigned long addr, unsigned int esr,
+		       struct pt_regs *regs)
 {
-	asm volatile("nop" : : "r"(addr), "r"(esr), "r"(regs) : "memory");
+	(void)addr; (void)esr; (void)regs;
 }
+#pragma clang optimize on
 EXPORT_SYMBOL_GPL(do_mem_abort_hook);
 
 asmlinkage void do_mem_abort(unsigned long addr, unsigned int esr,
