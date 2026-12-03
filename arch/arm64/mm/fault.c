@@ -777,7 +777,7 @@ int handle_guest_sea(phys_addr_t addr, unsigned int esr)
 	return ghes_notify_sea();
 }
 
-asmlinkage void __exception do_mem_abort(unsigned long addr, unsigned int esr,
+asmlinkage void do_mem_abort(unsigned long addr, unsigned int esr,
 					 struct pt_regs *regs)
 {
 	const struct fault_info *inf = esr_to_fault_info(esr);
