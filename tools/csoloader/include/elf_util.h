@@ -14,15 +14,38 @@
 #include <pthread.h>
 #include <stdint.h>
 
+#include "csoloader_mem_ops.h"
+
 #define SHT_GNU_HASH 0x6ffffff6
 
 typedef void (*linker_simple_func_t)(void);
 typedef void (*linker_ctor_function_t)(int, char**, char**);
 typedef void (*linker_dtor_function_t)(void);
 
+struct symtabs {
+  char *name;
+  ElfW(Sym) *sym;
+};
+
 struct csoloader_elf {
   char *elf;
+  /* Storage pointer: where the loaded image's bytes actually live in this
+   * process. In local mode this is also the runtime VA. In cross-process
+   * mode it's a mirror buffer in the controller; target_base holds the
+   * runtime VA in the target. All bookkeeping pointers below
+   * (dynsym_start, gnu_bucket_, eh_frame, etc.) are derived from `base`
+   * since they are read from this process. */
   void *base;
+  /* Runtime VA used for symbol math: load_bias = target_base - bias. In
+   * local mode equals `base`. In cross-process mode it's the address in
+   * the target process where this image will live after push. Symbols
+   * returned to the user (csoloader_get_symbol) and values written into
+   * relocations are computed against this. */
+  void *target_base;
+  /* Memory backend that owns this image's pages. NULL = no manual load
+   * (e.g. resolved via dl_iterate_phdr); protect() must not be called. */
+  struct csoloader_mem_ops *mem_ops;
+  struct csoloader_mem_ctx *mem_ctx;
   ElfW(Ehdr) *header;
   size_t size;
   off_t bias;
@@ -57,8 +80,7 @@ struct csoloader_elf {
   ElfW(Phdr) *tls_segment;
   size_t tls_mod_id;
 
-  ElfW(Sym) **symtabs_;
-  size_t symtabs_count_;
+  struct symtabs *symtabs_;
 
   linker_ctor_function_t *preinit_array;
   size_t preinit_array_count;

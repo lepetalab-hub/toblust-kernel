@@ -7,11 +7,16 @@ extern "C" {
 
 #include "elf_util.h"
 #include "linker.h"
+#include "csoloader_mem_ops.h"
 
 struct csoloader {
   char *lib_path;
   struct csoloader_elf *img;
   struct linker linker;
+
+  /* Optional memory backend. NULL = use the in-process default
+   * (csoloader_local_mem_ops). Set this before calling csoloader_load(). */
+  struct csoloader_mem_ops *mem_ops;
 };
 
 /* INFO: Load a library to memory and link it */

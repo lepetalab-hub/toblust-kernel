@@ -11,6 +11,7 @@
 #include <stdbool.h>
 
 #include "elf_util.h"
+#include "csoloader_mem_ops.h"
 
 #define MAX_DEPS 64
 
@@ -30,7 +31,11 @@ struct loaded_dep {
   uintptr_t load_bias;
 
   void *map_base;
+  void *target_base;     /* Runtime VA in target. Equals map_base in local mode. */
   size_t map_size;
+
+  struct csoloader_mem_ops *mem_ops;
+  struct csoloader_mem_ctx *mem_ctx;
 };
 
 struct linker {
@@ -43,9 +48,16 @@ struct linker {
 
   size_t main_map_size;
   bool is_linked;
+
+  /* Memory backend for the main library. Recursively loaded deps inherit
+   * via dep->mem_ops -- they store their own pointer for symmetry. */
+  struct csoloader_mem_ops *mem_ops;
+  struct csoloader_mem_ctx *main_mem_ctx;
 };
 
-void *linker_load_library_manually(const char *lib_path, struct loaded_dep *dep_info);
+void *linker_load_library_manually(const char *lib_path,
+                                   struct csoloader_mem_ops *mem_ops,
+                                   struct loaded_dep *dep_info);
 
 bool linker_init(struct linker *linker, struct csoloader_elf *img);
 
