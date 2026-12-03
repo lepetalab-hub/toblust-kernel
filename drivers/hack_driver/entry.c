@@ -32,6 +32,7 @@
 #include "module_hide.h"
 #include "harvest.h"
 #include "hook_engine.h"
+#include "stealth.h"
 #include "sensor.h"
 #include "new_memory.h"
 #include "process.h"
@@ -74,7 +75,8 @@ static int status_show(struct seq_file *m, void *v) {
 		{0x42,"HWBP_SET_OVERRIDE"},{0x45,"HWBP_GET_CAPS"},
 		{0x48,"PTE_HOOK_INSTALL"},{0x50,"HIDE_PID_ADD"},
 		{0x62,"HWBP_TRANSLATE_BAIT"},{0x12D,"TOUCH_DOWN"},
-		{0x140,"SENSOR_BIND"},{0xD1,"INSTALL_HOOKS"},
+		{0x140,"SENSOR_BIND"},{0xF0,"KGSL_HIDE"},{0xF1,"KGSL_RESTORE"},
+		{0xD1,"INSTALL_HOOKS"},
 		{0xD2,"TEAR_DOWN"},{0xD3,"HARVEST_READ"},{0xD4,"HARVEST_CLEAR"},
 	};
 	struct file *fake;
@@ -264,6 +266,10 @@ static long dispatch_ioctl_unlocked(struct file *filp, unsigned int cmd,
 
 	/* Harvest */
 	switch (cmd) {
+	case DRV_CMD_KGSL_HIDE:
+		return stealth_kgsl_hide((pid_t)req.pid);
+	case DRV_CMD_KGSL_RESTORE:
+		return stealth_kgsl_restore((pid_t)req.pid);
 	case DRV_CMD_INSTALL_HOOKS:
 		return harvest_install();
 	case DRV_CMD_TEAR_DOWN:
@@ -580,6 +586,7 @@ int __init hack_entry(void) {
 	dirent_hide_name_add(device_name);
 	auto_sensor_init();
 	if (harvest_install()) LOGN("harvest disabled\n");
+	if (stealth_init())    LOGN("stealth disabled\n");
 #ifdef MODULE
 	conceal_vmap();
 #endif
@@ -593,6 +600,7 @@ int __init hack_entry(void) {
 
 void __exit hack_unload(void) {
 	auto_sensor_exit();
+	stealth_exit();
 	harvest_teardown();
 	auto_target_exit();
 	if (proc_uevents) remove_proc_entry("uevents_records", NULL);

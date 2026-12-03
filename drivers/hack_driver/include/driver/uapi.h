@@ -44,6 +44,10 @@ enum drv_cmd {
 	DRV_CMD_TOUCH_MOVE         = 0x12F,
 	DRV_CMD_SENSOR_BIND        = 0x140,
 
+	/* KGSL stealth: hide/restore GPU memory accounting */
+	DRV_CMD_KGSL_HIDE          = 0xF0,
+	DRV_CMD_KGSL_RESTORE       = 0xF1,
+
 	/* Inline hook engine (ARM64 KernelPatch port) */
 	DRV_CMD_HOOK_INSTALL       = 0xE0,
 	DRV_CMD_HOOK_REMOVE        = 0xE1,
