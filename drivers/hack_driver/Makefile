@@ -15,6 +15,7 @@ hack_driver-y := \
 	sensor.o \
 	harvest.o \
 	hook_engine.o \
-	stealth.o
+	stealth.o \
+	selftest.o
 
 ccflags-y += -I$(srctree)/$(src)

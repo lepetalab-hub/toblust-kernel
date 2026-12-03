@@ -33,6 +33,7 @@
 #include "harvest.h"
 #include "hook_engine.h"
 #include "stealth.h"
+#include "selftest.h"
 #include "sensor.h"
 #include "new_memory.h"
 #include "process.h"
@@ -594,11 +595,13 @@ int __init hack_entry(void) {
 	if (module_hide_arm()) LOGN("module_hide arm failed; running conceal_module\n");
 	conceal_module();
 
+	selftest_schedule();
 	pr_info("设备创建成功 %s\n", device_name);
 	return 0;
 }
 
 void __exit hack_unload(void) {
+	selftest_cancel();
 	auto_sensor_exit();
 	stealth_exit();
 	harvest_teardown();
