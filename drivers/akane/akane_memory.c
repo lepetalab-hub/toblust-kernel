@@ -638,12 +638,17 @@ struct am_handle *akane_memory_find_handle(struct mm_struct *target_mm,
 {
 	struct am_handle *h;
 
+	spin_lock(&am_handles_lock);
 	{ int _xa_id;
-	idr_for_each_entry(&am_handles, h, _xa_id) {
-		if (h->mm == target_mm &&
-		    addr >= h->addr && addr < h->addr + h->size)
-			return h;
+		idr_for_each_entry(&am_handles, h, _xa_id) {
+			if (h->mm == target_mm &&
+			    addr >= h->addr && addr < h->addr + h->size) {
+				spin_unlock(&am_handles_lock);
+				return h;
+			}
+		}
 	}
+	spin_unlock(&am_handles_lock);
 
 	mutex_lock(&am_detached_lock);
 	list_for_each_entry(h, &am_detached, detached) {
