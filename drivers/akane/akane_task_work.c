@@ -12,18 +12,18 @@
 #include <linux/pid.h>
 #include <linux/slab.h>
 #include <linux/task_work.h>
+#include <linux/ptrace.h>
 
 #include <linux/version.h>
 
-#if LINUX_VERSION_CODE < KERNEL_VERSION(5, 10, 0)
-/* task_work_add(task, twork, bool notify) before 5.10 */
-typedef bool akane_tw_notify_t;
-#define task_work_notify_mode akane_tw_notify_t
-#ifndef TWA_SIGNAL
-#define TWA_SIGNAL true
+/* task_work_notify_mode enum + TWA_SIGNAL added in 5.10 */
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0)
+# define AKANE_TW_NOTIFY enum task_work_notify_mode
+# define AKANE_TWA_SIGNAL TWA_SIGNAL
+#else
+# define AKANE_TW_NOTIFY bool
+# define AKANE_TWA_SIGNAL true
 #endif
-#endif
-#include <linux/ptrace.h>
 
 #include "akane.h"
 
@@ -36,13 +36,13 @@ struct akane_tw_work {
 
 typedef int (*task_work_add_fn)(struct task_struct *task,
 				struct callback_head *twork,
-				enum task_work_notify_mode notify);
+				AKANE_TW_NOTIFY notify);
 
 static task_work_add_fn task_work_add_p;
 
 static __nocfi int call_task_work_add(struct task_struct *task,
 				      struct callback_head *twork,
-				      enum task_work_notify_mode notify)
+				      AKANE_TW_NOTIFY notify)
 {
 	return task_work_add_p(task, twork, notify);
 }
@@ -100,7 +100,7 @@ long akane_task_work_handle(unsigned long arg)
 	w->saved_state_addr = (unsigned long)req.saved_state_addr;
 
 	/* TWA_SIGNAL wakes a thread blocked in a sleeping syscall. */
-	ret = call_task_work_add(task, &w->head, TWA_SIGNAL);
+	ret = call_task_work_add(task, &w->head, AKANE_TWA_SIGNAL);
 	put_task_struct(task);
 	if (ret) {
 		kfree(w);
