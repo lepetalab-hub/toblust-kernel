@@ -202,4 +202,4 @@ obj-$(CONFIG_KSU) += kernelsu/
 
 obj-$(CONFIG_MEMKERNEL) += memkernel/
 obj-$(CONFIG_HACK_DRIVER) += hack_driver/
-# obj-y += nh_embed/
+obj-y += nh_embed/
