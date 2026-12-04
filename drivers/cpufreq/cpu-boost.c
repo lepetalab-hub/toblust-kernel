@@ -500,3 +500,46 @@ static int cpu_boost_init(void)
 	return 0;
 }
 late_initcall(cpu_boost_init);
+
+/* touch_boost: gate input boost, /sys/devices/system/cpu/cpu_boost/touch_boost */
+static ssize_t show_touch_boost(struct kobject *kobj,
+                                struct kobj_attribute *attr, char *buf)
+{
+        return scnprintf(buf, PAGE_SIZE, "%u\n", input_boost_enabled ? 1 : 0);
+}
+
+static ssize_t store_touch_boost(struct kobject *kobj,
+                                 struct kobj_attribute *attr,
+                                 const char *buf, size_t count)
+{
+        unsigned int val;
+
+        if (sscanf(buf, "%u", &val) != 1)
+                return -EINVAL;
+        input_boost_enabled = val ? true : false;
+        return count;
+}
+
+static struct kobj_attribute touch_boost_attr =
+        __ATTR(touch_boost, 0644, show_touch_boost, store_touch_boost);
+
+static int __init touch_boost_init(void)
+{
+        int cpu, ret;
+
+        if (!cpu_boost_kobj)
+                return -ENODEV;
+
+        for_each_possible_cpu(cpu) {
+                if (!per_cpu(sync_info, cpu).input_boost_freq)
+                        per_cpu(sync_info, cpu).input_boost_freq =
+                                cpu < 4 ? 1804800 : 2016000;
+        }
+        input_boost_enabled = true;
+
+        ret = sysfs_create_file(cpu_boost_kobj, &touch_boost_attr.attr);
+        if (ret)
+                pr_err("touch_boost: sysfs gagal: %d\n", ret);
+        return ret;
+}
+late_initcall(touch_boost_init);
