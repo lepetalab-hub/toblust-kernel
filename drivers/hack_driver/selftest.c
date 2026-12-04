@@ -44,8 +44,8 @@ static int selftest_fn(void *unused)
 
 	printk(KERN_NOTICE DRV_TAG ST_TAG "=== begin ===\n");
 
-	/* 1. FIND_PID_BY_PACKAGE — com.android.settings */
-	r = hack_find_pid_by_package("com.android.settings", &tgt_pid);
+	/* 1. FIND_PID_BY_PACKAGE — com.dts.freefireth */
+	r = hack_find_pid_by_package("com.dts.freefireth", &tgt_pid);
 	if (r == 0 && tgt_pid > 0) {
 		PASS("FIND_PID_BY_PACKAGE  pid=%d", tgt_pid);
 		pass++;
@@ -54,7 +54,7 @@ static int selftest_fn(void *unused)
 	}
 
 	/* 2. FIND_TASK_BY_COMM */
-	tsk = hack_find_task_by_comm("com.android.sett");
+	tsk = hack_find_task_by_comm("com.dts.freefiremax");
 	if (tsk) {
 		PASS("FIND_TASK_BY_COMM  pid=%d", task_tgid_vnr(tsk));
 		put_task_struct(tsk);

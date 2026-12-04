@@ -95,7 +95,7 @@ static int try_load_via_insmod(void)
 static int __init nh_loader_init(void)
 {
 	size_t ko_size = __nh_ko_data_len;
-	printk(KERN_EMERG "nh_loader: ENTRY ko_size=%zu
+	pr_emerg("nh_loader: ENTRY ko_size=%zu
 ", ko_size);
 	void *buf;
 	int ret;
