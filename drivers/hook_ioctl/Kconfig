@@ -1,6 +1,0 @@
-config HOOK_IOCTL
-	tristate "IOCTL kprobe memory bridge"
-	depends on KPROBES
-	help
-	  Hook inet_ioctl via kprobe to expose process memory
-	  read/write/base operations on commands 601-603.
