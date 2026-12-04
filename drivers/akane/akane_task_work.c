@@ -12,6 +12,17 @@
 #include <linux/pid.h>
 #include <linux/slab.h>
 #include <linux/task_work.h>
+
+#include <linux/version.h>
+
+#if LINUX_VERSION_CODE < KERNEL_VERSION(5, 10, 0)
+/* task_work_add(task, twork, bool notify) before 5.10 */
+typedef bool akane_tw_notify_t;
+#define task_work_notify_mode akane_tw_notify_t
+#ifndef TWA_SIGNAL
+#define TWA_SIGNAL true
+#endif
+#endif
 #include <linux/ptrace.h>
 
 #include "akane.h"
