@@ -1,7 +1,0 @@
-config AKANE
-    bool "Akane cross-process injector"
-    default y
-    help
-      Kernel module providing /dev/akane IOCTLs for cross-process
-      memory allocation, read/write/protect, maps manipulation,
-      and task_work injection. Used by akane-injector with CSOLoader.
