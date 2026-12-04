@@ -744,6 +744,7 @@ void akane_memory_exit(void)
 		}
 		idr_destroy(&am_handles);
 		spin_unlock(&am_handles_lock);
+	}
 
 	mutex_lock(&am_detached_lock);
 	list_for_each_entry_safe(h, tmp, &am_detached, detached) {
