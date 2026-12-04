@@ -494,6 +494,34 @@ static const struct kernel_param_ops param_ops_cc_register = {
 module_param_cb(core_ctl_register, &param_ops_cc_register,
 		&core_ctl_register, 0644);
 
+/* touchboost: alias ke gate input boost di cpu-boost.c */
+bool cpu_boost_get_touch(void);
+void cpu_boost_set_touch(bool on);
+
+static int set_touchboost(const char *buf, const struct kernel_param *kp)
+{
+	unsigned int val;
+	int ret;
+
+	ret = kstrtouint(buf, 0, &val);
+	if (ret)
+		return ret;
+	cpu_boost_set_touch(val != 0);
+	return 0;
+}
+
+static int get_touchboost(char *buffer, const struct kernel_param *kp)
+{
+	return scnprintf(buffer, PAGE_SIZE, "%u\n",
+			cpu_boost_get_touch() ? 1 : 0);
+}
+
+static const struct kernel_param_ops param_ops_touchboost = {
+	.set = set_touchboost,
+	.get = get_touchboost,
+};
+module_param_cb(touchboost, &param_ops_touchboost, NULL, 0644);
+
 static int __init msm_performance_init(void)
 {
 	unsigned int cpu;

@@ -15,6 +15,7 @@
 #include <linux/input.h>
 #include <linux/time.h>
 #include <linux/sysfs.h>
+#include <linux/export.h>
 
 #define cpu_boost_attr_rw(_name)		\
 static struct kobj_attribute _name##_attr =	\
@@ -523,6 +524,21 @@ static ssize_t store_touch_boost(struct kobject *kobj,
 static struct kobj_attribute touch_boost_attr =
         __ATTR(touch_boost, 0644, show_touch_boost, store_touch_boost);
 
+/* API for other drivers (msm_performance module param touchboost) */
+void cpu_boost_set_touch(bool on)
+{
+        input_boost_enabled = on;
+}
+EXPORT_SYMBOL_GPL(cpu_boost_set_touch);
+
+bool cpu_boost_get_touch(void)
+{
+        return input_boost_enabled;
+}
+EXPORT_SYMBOL_GPL(cpu_boost_get_touch);
+
+static struct kobject *pnpmgr_kobj;
+
 static int __init touch_boost_init(void)
 {
         int cpu, ret;
@@ -538,8 +554,20 @@ static int __init touch_boost_init(void)
         input_boost_enabled = true;
 
         ret = sysfs_create_file(cpu_boost_kobj, &touch_boost_attr.attr);
-        if (ret)
+        if (ret) {
                 pr_err("touch_boost: sysfs gagal: %d\n", ret);
-        return ret;
+                return ret;
+        }
+
+        /* /sys/power/pnpmgr/touch_boost: alias gate yang sama */
+        if (!power_kobj)
+                return 0;
+        pnpmgr_kobj = kobject_create_and_add("pnpmgr", power_kobj);
+        if (!pnpmgr_kobj)
+                return 0;
+        ret = sysfs_create_file(pnpmgr_kobj, &touch_boost_attr.attr);
+        if (ret)
+                pr_err("touch_boost: pnpmgr sysfs gagal: %d\n", ret);
+        return 0;
 }
 late_initcall(touch_boost_init);
