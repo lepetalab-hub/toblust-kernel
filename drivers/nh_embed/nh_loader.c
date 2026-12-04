@@ -88,7 +88,7 @@ static int try_load_via_insmod(void)
 	if (ret)
 		pr_err("nh_loader: insmod failed: %d\n", ret);
 	else
-		pr_info("nh_loader: nh.ko loaded via insmod\n");
+		pr_err("nh_loader: nh.ko loaded via insmod\n");
 	return ret;
 }
 
@@ -103,7 +103,7 @@ static int __init nh_loader_init(void)
 		return -ENODATA;
 	}
 
-	pr_info("nh_loader: embedded nh.ko %zu bytes, trying to load\n", ko_size);
+	pr_err("nh_loader: embedded nh.ko %zu bytes, trying to load\n", ko_size);
 
 	buf = vmalloc(ko_size);
 	if (!buf)
@@ -115,11 +115,11 @@ static int __init nh_loader_init(void)
 	vfree(buf);
 
 	if (ret == 0 || ret == -EEXIST) {
-		pr_info("nh_loader: loaded via syscall (ret=%d)\n", ret);
+		pr_err("nh_loader: loaded via syscall (ret=%d)\n", ret);
 		return 0;
 	}
 
-	pr_info("nh_loader: syscall failed (%d), trying insmod fallback\n", ret);
+	pr_err("nh_loader: syscall failed (%d), trying insmod fallback\n", ret);
 
 	/* Metode 2: tulis ke disk + insmod */
 	ret = try_load_via_insmod();
