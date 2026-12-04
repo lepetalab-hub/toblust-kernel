@@ -6,6 +6,8 @@
 #include <linux/kallsyms.h>
 #include <linux/uaccess.h>
 #include <linux/fs.h>
+#include <linux/file.h>
+#include <linux/syscalls.h>
 #include <linux/slab.h>
 
 extern const unsigned char __nh_ko_data[];
