@@ -1,4 +1,4 @@
-obj-m       += akane.o
+obj-$(CONFIG_AKANE) += akane.o
 akane-objs  := akane_core.o \
                akane_memory.o \
                akane_maps.o \

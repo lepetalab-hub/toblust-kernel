@@ -1,5 +1,5 @@
 config AKANE
-    tristate "Akane cross-process injector"
+    bool "Akane cross-process injector"
     default y
     help
       Kernel module providing /dev/akane IOCTLs for cross-process
