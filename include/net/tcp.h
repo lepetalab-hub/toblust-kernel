@@ -865,13 +865,8 @@ struct tcp_skb_cb {
 			      delivered_ce:20,
 			      unused:11;
 			__u32 delivered;
-<<<<<<< ours
-			__u32 first_tx_mstamp;
-			__u32 delivered_mstamp;
-=======
 			__u32 first_tx_mstamp;	/* low 32 bit, us */
 			__u32 delivered_mstamp;	/* low 32 bit, us */
->>>>>>> theirs
 			__u32 in_flight:20,
 			      unused2:12;
 			__u32 lost;
@@ -1037,6 +1032,13 @@ struct ack_sample {
 struct rate_sample {
 	/* BBRv3 (tahap 1): belum dipakai */
 	u32	tx_in_flight;
+#ifdef CONFIG_TCP_CONG_BBR3_GUARD
+	u32	lost;
+	u32	delivered_ce;
+	u32	prior_delivered_ce;
+	bool	is_ece;
+	bool	is_acking_tlp_retrans_seq;
+#endif
 	u64  prior_mstamp; /* starting timestamp for interval */
 	u32  prior_delivered;	/* tp->delivered at "prior_mstamp" */
 	s32  delivered;		/* number of packets delivered over interval */
