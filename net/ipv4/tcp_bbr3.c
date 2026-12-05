@@ -2097,6 +2097,11 @@ static void bbr_main(struct sock *sk, const struct rate_sample *rs)
 
 	bbr->ecn_in_round  |= (bbr->ecn_eligible && rs->is_ece);
 	bbr_calculate_bw_sample(sk, rs, &ctx);
+	pr_info_ratelimited("bbr3dbg3: acked=%u app_lim=%d interval=%ld "
+		"sample_bw=%llu bw_hi0=%u bw_hi1=%u bw_lo=%u fallback=%u\n",
+		rs->acked_sacked, rs->is_app_limited, rs->interval_us,
+		(unsigned long long)ctx.sample_bw, bbr->bw_hi[0], bbr->bw_hi[1],
+		bbr->bw_lo, bbr_bw_fallback(sk));
 	bbr_update_latest_delivery_signals(sk, rs, &ctx);
 
 	if (bbr_run_fast_path(sk, &update_model, rs, &ctx))
