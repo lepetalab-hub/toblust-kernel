@@ -423,18 +423,25 @@ static u32 bbr_max_bw(const struct sock *sk)
 }
 
 /* Return the estimated bandwidth of the path, in pkts/uS << BW_SCALE. */
+/* BBRv3 fix: estimasi bw sementara dari cwnd/srtt sampai ada sampel valid. */
+static u32 bbr_bw_fallback(const struct sock *sk)
+{
+	const struct tcp_sock *tp = tcp_sk(sk);
+
+	if (!tp->srtt_us)
+		return 1;
+	return max_t(u32, 1, (u32)div_u64((u64)tcp_snd_cwnd(tp) * BW_UNIT,
+					    max_t(u32, tp->srtt_us >> 3, 1)));
+}
+
 static u32 bbr_bw(const struct sock *sk)
 {
 	const struct bbr *bbr = inet_csk_ca(sk);
-	const struct tcp_sock *tp = tcp_sk(sk);
-	u32 bw = min(bbr_max_bw(sk), bbr->bw_lo);
+	u32 max_bw = bbr_max_bw(sk);
 
-	/* BBRv3 fix: sebelum ada sampel bw yang valid, bw = 0 membuat cwnd
-	 * collapse dan koneksi terasa mati. Pakai estimasi cwnd/srtt sementara. */
-	if (!bw && tp->srtt_us)
-		bw = (u32)div_u64((u64)tcp_snd_cwnd(tp) * BW_UNIT,
-				  max_t(u32, tp->srtt_us >> 3, 1));
-	return bw;
+	if (!max_bw)
+		return bbr_bw_fallback(sk);
+	return min(max_bw, bbr->bw_lo);
 }
 
 /* Return maximum extra acked in past k-2k round trips,
@@ -1358,7 +1365,7 @@ static void bbr_init_lower_bounds(struct sock *sk, bool init_bw)
 	struct bbr *bbr = inet_csk_ca(sk);
 
 	if (init_bw && bbr->bw_lo == ~0U)
-		bbr->bw_lo = bbr_max_bw(sk);
+		bbr->bw_lo = max(bbr_max_bw(sk), bbr_bw_fallback(sk));
 	if (bbr->inflight_lo == ~0U)
 		bbr->inflight_lo = tcp_snd_cwnd(tp);
 }
@@ -1426,7 +1433,7 @@ static void bbr_adapt_lower_bounds(struct sock *sk,
 
 	/* Adjust to the lower of the levels implied by loss/ECN. */
 	bbr->inflight_lo = min(bbr->inflight_lo, ecn_inflight_lo);
-	bbr->bw_lo = max(1U, bbr->bw_lo);
+	bbr->bw_lo = max(bbr_bw_fallback(sk), bbr->bw_lo);
 }
 
 /* Reset any short-term lower-bound adaptation to congestion, so that we can
