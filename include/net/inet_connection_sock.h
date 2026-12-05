@@ -140,7 +140,11 @@ struct inet_connection_sock {
 	u32			  icsk_user_timeout;
 
 	u64			  icsk_ca_priv[104 / sizeof(u64)];
+#ifdef CONFIG_TCP_CONG_BBR3_GUARD
+#define ICSK_CA_PRIV_SIZE      (144)
+#else
 #define ICSK_CA_PRIV_SIZE      (13 * sizeof(u64))
+#endif
 };
 
 #define ICSK_TIME_RETRANS	1	/* Retransmit timer */

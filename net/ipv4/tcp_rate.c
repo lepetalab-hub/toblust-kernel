@@ -93,6 +93,9 @@ void tcp_rate_skb_delivered(struct sock *sk, struct sk_buff *skb,
 	if (!rs->prior_delivered ||
 	    after(scb->tx.delivered, rs->prior_delivered)) {
 		rs->prior_delivered  = scb->tx.delivered;
+#ifdef CONFIG_TCP_CONG_BBR3_GUARD
+		rs->prior_delivered_ce = scb->tx.delivered_ce;
+#endif
 		rs->prior_mstamp     = scb->tx.delivered_mstamp;
 		rs->is_app_limited   = scb->tx.is_app_limited;
 		rs->is_retrans	     = scb->sacked & TCPCB_RETRANS;
@@ -137,6 +140,12 @@ void tcp_rate_gen(struct sock *sk, u32 delivered, u32 lost,
 
 	rs->acked_sacked = delivered;	/* freshly ACKed or SACKed */
 	rs->losses = lost;		/* freshly marked lost */
+#ifdef CONFIG_TCP_CONG_BBR3_GUARD
+	rs->lost = lost;
+	rs->delivered_ce = 0;
+	rs->is_ece = 0;
+	rs->is_acking_tlp_retrans_seq = 0;
+#endif
 	/* Return an invalid sample if no timing information is available or
 	 * in recovery from loss with SACK reneging. Rate samples taken during
 	 * a SACK reneging event may overestimate bw by including packets that
@@ -148,6 +157,9 @@ void tcp_rate_gen(struct sock *sk, u32 delivered, u32 lost,
 		return;
 	}
 	rs->delivered   = tp->delivered - rs->prior_delivered;
+#ifdef CONFIG_TCP_CONG_BBR3_GUARD
+	rs->delivered_ce = (tp->delivered_ce - rs->prior_delivered_ce) & 0xFFFFF;
+#endif
 
 	/* Model sending data and receiving ACKs as separate pipeline phases
 	 * for a window. Usually the ACK phase is longer, but with ACK

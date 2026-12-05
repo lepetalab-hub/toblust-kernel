@@ -1037,6 +1037,13 @@ struct ack_sample {
 struct rate_sample {
 	/* BBRv3 (tahap 1): belum dipakai */
 	u32	tx_in_flight;
+#ifdef CONFIG_TCP_CONG_BBR3_GUARD
+	u32	lost;
+	u32	delivered_ce;
+	u32	prior_delivered_ce;
+	bool	is_ece;
+	bool	is_acking_tlp_retrans_seq;
+#endif
 	u64  prior_mstamp; /* starting timestamp for interval */
 	u32  prior_delivered;	/* tp->delivered at "prior_mstamp" */
 	s32  delivered;		/* number of packets delivered over interval */
