@@ -3727,6 +3727,10 @@ static int tcp_ack(struct sock *sk, const struct sk_buff *skb, int flag)
 	lost = tp->lost - lost;			/* freshly marked lost */
 	rs.is_ack_delayed = !!(flag & FLAG_ACK_MAYBE_DELAYED);
 	tcp_rate_gen(sk, delivered, lost, is_sack_reneg, sack_state.rate);
+#ifdef CONFIG_TCP_CONG_BBR3_GUARD
+	/* BBRv3: sinyal ECE dari ACK ini masuk ke rate sample */
+	sack_state.rate->is_ece = !!(flag & FLAG_ECE);
+#endif
 	tcp_cong_control(sk, ack, delivered, flag, sack_state.rate);
 	tcp_xmit_recovery(sk, rexmit);
 	return 1;
