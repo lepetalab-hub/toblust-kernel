@@ -70,6 +70,10 @@ void tcp_rate_skb_sent(struct sock *sk, struct sk_buff *skb)
 		tp->packets_out, (unsigned long long)tp->delivered_mstamp,
 		(unsigned long long)skb->skb_mstamp,
 		TCP_SKB_CB(skb)->tx.delivered_mstamp);
+	pr_info_ratelimited("bbr3dbg2: snd pif=%u tp_dm=%llu skb_mst=%llu tx_dm=%u\n",
+		tp->packets_out, (unsigned long long)tp->delivered_mstamp,
+		(unsigned long long)skb->skb_mstamp,
+		TCP_SKB_CB(skb)->tx.delivered_mstamp);
 #else
 	TCP_SKB_CB(skb)->tx.first_tx_mstamp	= tp->first_tx_mstamp;
 	TCP_SKB_CB(skb)->tx.delivered_mstamp	= tp->delivered_mstamp;
@@ -91,6 +95,11 @@ void tcp_rate_skb_delivered(struct sock *sk, struct sk_buff *skb,
 	struct tcp_sock *tp = tcp_sk(sk);
 	struct tcp_skb_cb *scb = TCP_SKB_CB(skb);
 
+#ifdef CONFIG_TCP_CONG_BBR3_GUARD
+	pr_info_ratelimited("bbr3dbg2: dlv tx_dm=%u tx_del=%u sacked=%u tp_dm=%llu\n",
+		scb->tx.delivered_mstamp, scb->tx.delivered, scb->sacked,
+		(unsigned long long)tp->delivered_mstamp);
+#endif
 #ifdef CONFIG_TCP_CONG_BBR3_GUARD
 	pr_info_ratelimited("bbr3dbg2: dlv tx_dm=%u tx_del=%u sacked=%u tp_dm=%llu\n",
 		scb->tx.delivered_mstamp, scb->tx.delivered, scb->sacked,
