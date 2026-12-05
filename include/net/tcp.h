@@ -865,8 +865,13 @@ struct tcp_skb_cb {
 			      delivered_ce:20,
 			      unused:11;
 			__u32 delivered;
+<<<<<<< ours
 			__u32 first_tx_mstamp;
 			__u32 delivered_mstamp;
+=======
+			__u32 first_tx_mstamp;	/* low 32 bit, us */
+			__u32 delivered_mstamp;	/* low 32 bit, us */
+>>>>>>> theirs
 			__u32 in_flight:20,
 			      unused2:12;
 			__u32 lost;
@@ -1079,6 +1084,10 @@ struct tcp_congestion_ops {
 	 * after all the ca_state processing. (optional)
 	 */
 	void (*cong_control)(struct sock *sk, const struct rate_sample *rs);
+#ifdef CONFIG_TCP_CONG_BBR3_GUARD
+	/* BBRv3: dipanggil saat skb ditandai hilang (opsional) */
+	void (*skb_marked_lost)(struct sock *sk, const struct sk_buff *skb);
+#endif
 	/* get info for inet_diag (optional) */
 	size_t (*get_info)(struct sock *sk, u32 ext, int *attr,
 			   union tcp_cc_info *info);

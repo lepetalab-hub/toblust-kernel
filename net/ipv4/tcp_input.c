@@ -927,6 +927,18 @@ static void tcp_sum_lost(struct tcp_sock *tp, struct sk_buff *skb)
 		tp->lost += tcp_skb_pcount(skb);
 }
 
+/* BBRv3: beri tahu congestion control bahwa skb ditandai hilang */
+static void tcp_bbr3_skb_lost(struct tcp_sock *tp, struct sk_buff *skb)
+{
+#ifdef CONFIG_TCP_CONG_BBR3_GUARD
+	struct sock *sk = (struct sock *)tp;
+	const struct inet_connection_sock *icsk = inet_csk(sk);
+
+	if (icsk->icsk_ca_ops->skb_marked_lost)
+		icsk->icsk_ca_ops->skb_marked_lost(sk, skb);
+#endif
+}
+
 static void tcp_skb_mark_lost(struct tcp_sock *tp, struct sk_buff *skb)
 {
 	if (!(TCP_SKB_CB(skb)->sacked & (TCPCB_LOST|TCPCB_SACKED_ACKED))) {
@@ -935,6 +947,7 @@ static void tcp_skb_mark_lost(struct tcp_sock *tp, struct sk_buff *skb)
 		tp->lost_out += tcp_skb_pcount(skb);
 		tcp_sum_lost(tp, skb);
 		TCP_SKB_CB(skb)->sacked |= TCPCB_LOST;
+		tcp_bbr3_skb_lost(tp, skb);
 	}
 }
 
@@ -946,6 +959,7 @@ void tcp_skb_mark_lost_uncond_verify(struct tcp_sock *tp, struct sk_buff *skb)
 	if (!(TCP_SKB_CB(skb)->sacked & (TCPCB_LOST|TCPCB_SACKED_ACKED))) {
 		tp->lost_out += tcp_skb_pcount(skb);
 		TCP_SKB_CB(skb)->sacked |= TCPCB_LOST;
+		tcp_bbr3_skb_lost(tp, skb);
 	}
 }
 
