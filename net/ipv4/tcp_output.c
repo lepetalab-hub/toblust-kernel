@@ -1154,6 +1154,14 @@ static int __tcp_transmit_skb(struct sock *sk, struct sk_buff *skb,
 	if (!err && oskb) {
 		tcp_update_skb_after_send(tp, oskb);
 		tcp_rate_skb_sent(sk, oskb);
+#ifdef CONFIG_TCP_CONG_BBR3_GUARD
+		/* BBRv3 EDT: jadwal kirim berdasar pacing rate */
+		if (sk->sk_pacing_rate && sk->sk_pacing_rate != ~0UL) {
+			u64 len_ns = (u64)oskb->len * NSEC_PER_SEC / sk->sk_pacing_rate;
+
+			tp->tcp_wstamp_ns = max(tp->tcp_wstamp_ns, tp->tcp_clock_cache) + len_ns;
+		}
+#endif
 	}
 	return err;
 }

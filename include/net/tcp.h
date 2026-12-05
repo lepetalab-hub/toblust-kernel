@@ -791,6 +791,9 @@ static inline void tcp_mstamp_refresh(struct tcp_sock *tp)
 
 	if (val > tp->tcp_mstamp)
 		tp->tcp_mstamp = val;
+#ifdef CONFIG_TCP_CONG_BBR3_GUARD
+	tp->tcp_clock_cache = tp->tcp_mstamp * NSEC_PER_USEC;
+#endif
 }
 
 static inline u32 tcp_stamp_us_delta(u64 t1, u64 t0)

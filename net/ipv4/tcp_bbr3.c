@@ -694,8 +694,8 @@ static u32 bbr_packets_in_net_at_edt(struct sock *sk, u32 inflight_now)
 	u64 now_ns, edt_ns, interval_us;
 	u32 interval_delivered, inflight_at_edt;
 
-	now_ns = tp->tcp_mstamp * NSEC_PER_USEC;
-	edt_ns = now_ns;  /* 4.19: tidak ada tcp_wstamp_ns, pakai now */
+	now_ns = tp->tcp_clock_cache;
+	edt_ns = max(tp->tcp_wstamp_ns, now_ns);
 	interval_us = div_u64(edt_ns - now_ns, NSEC_PER_USEC);
 	interval_delivered = (u64)bbr_bw(sk) * interval_us >> BW_SCALE;
 	inflight_at_edt = inflight_now;
