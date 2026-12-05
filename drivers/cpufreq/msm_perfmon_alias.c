@@ -3,13 +3,14 @@
  * Alias /sys/module/msm_perfmon/parameters/touch_boost_enable ke gate input
  * boost di cpu-boost.c. Dipakai script root yang menulis path ini.
  */
+#undef KBUILD_MODNAME
 #define KBUILD_MODNAME "msm_perfmon"
 #define pr_fmt(fmt) "msm_perfmon_alias: " fmt
 
 #include <linux/init.h>
 #include <linux/kernel.h>
 #include <linux/moduleparam.h>
-#include <linux/kstrtox.h>
+#include <linux/mm.h>
 
 bool cpu_boost_get_touch(void);
 void cpu_boost_set_touch(bool on);
