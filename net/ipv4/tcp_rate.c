@@ -60,6 +60,12 @@ void tcp_rate_skb_sent(struct sock *sk, struct sk_buff *skb)
 	}
 
 #ifdef CONFIG_TCP_CONG_BBR3_GUARD
+	/* BBRv3 fix: delivered/first_tx mstamp harus terisi sebelum sampel dipakai.
+	 * 4.19 hanya mengisi saat packets_out == 0; pada alur ini tidak pernah. */
+	if (!tp->delivered_mstamp)
+		tp->delivered_mstamp = skb->skb_mstamp;
+	if (!tp->first_tx_mstamp)
+		tp->first_tx_mstamp = skb->skb_mstamp;
 	TCP_SKB_CB(skb)->tx.first_tx_mstamp	= (u32)tp->first_tx_mstamp;
 	TCP_SKB_CB(skb)->tx.delivered_mstamp	= (u32)tp->delivered_mstamp;
 	TCP_SKB_CB(skb)->tx.delivered		= tp->delivered;
