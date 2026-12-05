@@ -293,6 +293,11 @@ struct tcp_sock {
 	u32	prr_out;	/* Total number of pkts sent during Recovery. */
 	u32	delivered;	/* Total data packets delivered incl. rexmits */
 	u32	delivered_ce;	/* Like the above but only ECE marked packets */
+	/* BBRv3 (tahap 1): field tambahan, belum dipakai */
+	u8	fast_ack_mode;
+	u8	tlp_orig_data_app_limited;
+	u64	tcp_clock_cache;
+	u64	tcp_wstamp_ns;
 	u32	lost;		/* Total data packets lost incl. rexmits */
 	u32	app_limited;	/* limited until "delivered" reaches this val */
 	u64	first_tx_mstamp;  /* start of window send phase */
