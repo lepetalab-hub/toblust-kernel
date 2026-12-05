@@ -426,8 +426,15 @@ static u32 bbr_max_bw(const struct sock *sk)
 static u32 bbr_bw(const struct sock *sk)
 {
 	const struct bbr *bbr = inet_csk_ca(sk);
+	const struct tcp_sock *tp = tcp_sk(sk);
+	u32 bw = min(bbr_max_bw(sk), bbr->bw_lo);
 
-	return min(bbr_max_bw(sk), bbr->bw_lo);
+	/* BBRv3 fix: sebelum ada sampel bw yang valid, bw = 0 membuat cwnd
+	 * collapse dan koneksi terasa mati. Pakai estimasi cwnd/srtt sementara. */
+	if (!bw && tp->srtt_us)
+		bw = (u32)div_u64((u64)tcp_snd_cwnd(tp) * BW_UNIT,
+				  max_t(u32, tp->srtt_us >> 3, 1));
+	return bw;
 }
 
 /* Return maximum extra acked in past k-2k round trips,
