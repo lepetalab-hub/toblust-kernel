@@ -666,6 +666,14 @@ config TCP_CONG_CDG
 	  D.A. Hayes and G. Armitage. "Revisiting TCP congestion control using
 	  delay gradients." In Networking 2011. Preprint: http://goo.gl/No3vdg
 
+config TCP_CONG_BBR3_GUARD
+	bool "BBRv3 (scaffold, belum aktif)"
+	depends on TCP_CONG_BBR
+	default n
+	---help---
+	  Penanda untuk port BBRv3 penuh. Saat ini tidak mengubah perilaku.
+	  Jangan aktifkan sampai port selesai dan diuji di HP.
+
 config TCP_CONG_BBR
 	tristate "BBR TCP"
 	default n
