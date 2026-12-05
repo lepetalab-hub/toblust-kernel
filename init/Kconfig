@@ -1194,6 +1194,17 @@ config CHECKPOINT_RESTORE
 
 	  If unsure, say N here.
 
+config SCHED_BORE
+	bool "Burst-Oriented Response Enhancer"
+	default y
+	help
+	  Modifies the CFS scheduler to discriminate tasks by their burst time
+	  (runtime since they last slept or yielded) and prioritize the less
+	  bursty ones, so interactive tasks stay responsive under background
+	  load. Ported from BORE 1.3.30 (Masahito Suzuki).
+
+	  If unsure say Y here.
+
 config SCHED_AUTOGROUP
 	bool "Automatic process group scheduling"
 	select CGROUPS

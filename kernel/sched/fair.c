@@ -133,6 +133,25 @@ unsigned int sysctl_sched_wakeup_granularity		= 1000000UL;
 unsigned int normalized_sysctl_sched_wakeup_granularity	= 1000000UL;
 
 const_debug unsigned int sysctl_sched_migration_cost	= 1000000UL;
+
+#ifdef CONFIG_SCHED_BORE
+static bool sched_bore_penalty = true;
+unsigned short __read_mostly sched_burst_penalty_scale = 1217;
+unsigned char  __read_mostly sched_burst_granularity = 4;
+unsigned char  __read_mostly sched_burst_reduction = 2;
+
+/* Burst score 0..39, indeks ke sched_prio_to_wmult. msb*1024 + 10 bit berikutnya. */
+static inline u32 bore_burst_score(u64 burst_time)
+{
+	u64 x = burst_time >> sched_burst_granularity;
+	u32 msb = fls64(x);
+	u32 hi = msb << 10;
+	u32 lo = msb > 1 ? (u32)((x << (65 - msb)) >> 54) : 0;
+	u32 score = ((hi | lo) * sched_burst_penalty_scale) >> 20;
+
+	return min(score, (u32)39);
+}
+#endif /* CONFIG_SCHED_BORE */
 DEFINE_PER_CPU_READ_MOSTLY(int, sched_load_boost);
 
 #ifdef CONFIG_SMP
@@ -907,6 +926,15 @@ static void update_curr(struct cfs_rq *cfs_rq)
 	curr->sum_exec_runtime += delta_exec;
 	schedstat_add(cfs_rq->exec_clock, delta_exec);
 
+#ifdef CONFIG_SCHED_BORE
+	curr->burst_time += delta_exec;
+	if (sched_bore_penalty) {
+		u32 burst_score = bore_burst_score(curr->burst_time);
+
+		curr->vruntime += ((u64)calc_delta_fair(delta_exec, curr) *
+				   sched_prio_to_wmult[burst_score]) >> 22;
+	} else
+#endif /* CONFIG_SCHED_BORE */
 	curr->vruntime += calc_delta_fair(delta_exec, curr);
 	update_min_vruntime(cfs_rq);
 
@@ -5718,6 +5746,9 @@ static void dequeue_task_fair(struct rq *rq, struct task_struct *p, int flags)
 	for_each_sched_entity(se) {
 		cfs_rq = cfs_rq_of(se);
 		dequeue_entity(cfs_rq, se, flags);
+#ifdef CONFIG_SCHED_BORE
+		se->burst_time >>= sched_burst_reduction;
+#endif /* CONFIG_SCHED_BORE */
 
 		/*
 		 * end evaluation on encountering a throttled cfs_rq
@@ -8666,6 +8697,9 @@ static void yield_task_fair(struct rq *rq)
 	struct task_struct *curr = rq->curr;
 	struct cfs_rq *cfs_rq = task_cfs_rq(curr);
 	struct sched_entity *se = &curr->se;
+#ifdef CONFIG_SCHED_BORE
+	se->burst_time >>= sched_burst_reduction;
+#endif /* CONFIG_SCHED_BORE */
 
 	/*
 	 * Are we the only task in the tree?
