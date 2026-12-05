@@ -3999,3 +3999,157 @@ static int __init futex_init(void)
 	return 0;
 }
 core_initcall(futex_init);
+
+/*
+ * futex_waitv(2): tunggu banyak futex sekaligus (backport dari upstream 5.16,
+ * ditulis ulang untuk API futex.c 4.19). Hanya ukuran 32-bit.
+ */
+struct futex_waitv_vec {
+	struct futex_q q;
+	u32 __user *uaddr;
+	u32 val;
+	bool shared;
+};
+
+/* Antrekan satu futex. Pada gagal, key sudah dilepas dan hb tidak dikunci. */
+static int futex_waitv_queue_one(struct futex_waitv_vec *v)
+{
+	struct futex_q *q = &v->q;
+	struct futex_hash_bucket *hb;
+	int tries = 0;
+	u32 uval;
+	int ret;
+
+retry:
+	ret = get_futex_key(v->uaddr, v->shared, &q->key, VERIFY_READ);
+	if (ret)
+		return ret;
+
+	hb = queue_lock(q);
+	ret = get_futex_value_locked(&uval, v->uaddr);
+	if (ret) {
+		queue_unlock(hb);
+		put_futex_key(&q->key);
+		if (get_user(uval, v->uaddr) || ++tries > 3)
+			return -EFAULT;
+		goto retry;
+	}
+
+	if (uval != v->val) {
+		queue_unlock(hb);
+		put_futex_key(&q->key);
+		return -EWOULDBLOCK;
+	}
+
+	queue_me(q, hb);
+	return 0;
+}
+
+SYSCALL_DEFINE4(futex_waitv, struct futex_waitv __user *, waiters,
+		unsigned int, nr_futexes, unsigned int, flags,
+		struct timespec __user *, utime)
+{
+	struct hrtimer_sleeper timeout, *to = NULL;
+	struct futex_waitv_vec *vec;
+	struct futex_waitv w;
+	struct timespec ts;
+	int woken = -1;
+	int i, queued = 0, ret = 0;
+
+	if (flags || !nr_futexes || nr_futexes > FUTEX_WAITV_MAX)
+		return -EINVAL;
+
+	if (utime) {
+		if (copy_from_user(&ts, utime, sizeof(ts)))
+			return -EFAULT;
+		if (!timespec_valid(&ts))
+			return -EINVAL;
+
+		to = &timeout;
+		hrtimer_init_on_stack(&to->timer, CLOCK_MONOTONIC,
+				      HRTIMER_MODE_ABS);
+		hrtimer_init_sleeper(to, current);
+		hrtimer_set_expires_range_ns(&to->timer,
+			ktime_add(ktime_get(), timespec_to_ktime(ts)),
+			current->timer_slack_ns);
+	}
+
+	vec = kcalloc(nr_futexes, sizeof(*vec), GFP_KERNEL);
+	if (!vec) {
+		ret = -ENOMEM;
+		goto out_timer;
+	}
+
+	for (i = 0; i < nr_futexes; i++) {
+		if (copy_from_user(&w, &waiters[i], sizeof(w))) {
+			ret = -EFAULT;
+			goto out_free;
+		}
+		if (!(w.flags & FUTEX_32) || (w.flags & ~(FUTEX_32 | FUTEX_PRIVATE_FLAG)) ||
+		    w.val > U32_MAX || (w.uaddr & 3) ||
+		    w.uaddr > (u64)ULONG_MAX) {
+			ret = -EINVAL;
+			goto out_free;
+		}
+		vec[i].q = futex_q_init;
+		vec[i].q.bitset = FUTEX_BITSET_MATCH_ANY;
+		vec[i].uaddr = (u32 __user *)(unsigned long)w.uaddr;
+		vec[i].val = (u32)w.val;
+		vec[i].shared = !(w.flags & FUTEX_PRIVATE_FLAG);
+	}
+
+	/* Antrekan semua futex. Gagal di tengah: lepas yang sudah diantrekan. */
+	for (i = 0; i < nr_futexes; i++) {
+		ret = futex_waitv_queue_one(&vec[i]);
+		if (ret)
+			goto out_unqueue;
+		queued++;
+	}
+
+	if (to)
+		hrtimer_start_expires(&to->timer, HRTIMER_MODE_ABS);
+
+	/*
+	 * Set state setelah semua diantrekan. Waker menghapus node lalu membangunkan
+	 * task, jadi jika ada yang sudah dibangunkan, plist_node_empty() akan true
+	 * dan kita tidak tidur.
+	 */
+	set_current_state(TASK_INTERRUPTIBLE);
+	for (;;) {
+		for (i = 0; i < nr_futexes; i++) {
+			if (plist_node_empty(&vec[i].q.list)) {
+				woken = i;
+				break;
+			}
+		}
+		if (woken >= 0 || (to && !to->task) || signal_pending(current))
+			break;
+		freezable_schedule();
+		set_current_state(TASK_INTERRUPTIBLE);
+	}
+	__set_current_state(TASK_RUNNING);
+
+out_unqueue:
+	for (i = 0; i < queued; i++) {
+		/* unqueue_me() return 0 jika sudah dibangunkan waker */
+		if (!unqueue_me(&vec[i].q) && woken < 0)
+			woken = i;
+		put_futex_key(&vec[i].q.key);
+	}
+	if (ret == 0) {
+		if (woken >= 0)
+			ret = woken;
+		else
+			ret = signal_pending(current) ? -ERESTARTSYS : -ETIMEDOUT;
+	}
+	/* ret < 0 dari futex_waitv_queue_one() tetap dikembalikan apa adanya. */
+
+out_free:
+	kfree(vec);
+out_timer:
+	if (to) {
+		hrtimer_cancel(&to->timer);
+		destroy_hrtimer_on_stack(&to->timer);
+	}
+	return ret;
+}
