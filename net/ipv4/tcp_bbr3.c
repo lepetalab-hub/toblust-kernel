@@ -2066,6 +2066,14 @@ static void bbr_main(struct sock *sk, const struct rate_sample *rs)
 	u32 bw, round_delivered;
 	int ce_ratio = -1;
 
+	pr_info_ratelimited("bbr3dbg: del=%d int=%ld snd=%u rcv=%u lost=%u ce=%u "
+		"prior_mst=%llu tp_mst=%llu rtt=%d pif=%u bw=%u mode=%u mss=%u "
+		"cwnd=%u mrtt=%u\n",
+		rs->delivered, rs->interval_us, rs->snd_interval_us, rs->rcv_interval_us,
+		rs->lost, rs->delivered_ce,
+		(unsigned long long)rs->prior_mstamp, (unsigned long long)tp->tcp_mstamp,
+		rs->rtt_us, rs->prior_in_flight, bbr_bw(sk), (unsigned int)bbr->mode,
+		tp->mss_cache, tcp_snd_cwnd(tp), bbr->min_rtt_us);
 	round_delivered = bbr_update_round_start(sk, rs, &ctx);
 	if (bbr->round_start) {
 		bbr->rounds_since_probe =
@@ -2341,6 +2349,8 @@ static int __init bbr_register(void)
 
 	BUILD_BUG_ON(sizeof(struct bbr) > ICSK_CA_PRIV_SIZE);
 
+	pr_info("bbr3dbg: sizeof(bbr)=%zu icsk_priv=%zu sizeof(tcp_skb_cb)=%zu\n",
+		sizeof(struct bbr), (size_t)ICSK_CA_PRIV_SIZE, sizeof(struct tcp_skb_cb));
 	return tcp_register_congestion_control(&tcp_bbr_cong_ops);
 }
 
