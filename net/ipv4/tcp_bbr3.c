@@ -2120,9 +2120,11 @@ static void bbr_init(struct sock *sk)
 
 	bbr->probe_rtt_done_stamp = 0;
 	bbr->probe_rtt_round_done = 0;
-	bbr->probe_rtt_min_us = tcp_min_rtt(tp);
+	/* BBRv3 fix: tcp_min_rtt() bisa 0 saat belum ada sampel, lalu min_rtt
+	 * tidak pernah turun dan cwnd collapse. Mulai dari ~0U (belum diset). */
+	bbr->probe_rtt_min_us = tcp_min_rtt(tp) ? tcp_min_rtt(tp) : ~0U;
 	bbr->probe_rtt_min_stamp = tcp_jiffies32;
-	bbr->min_rtt_us = tcp_min_rtt(tp);
+	bbr->min_rtt_us = tcp_min_rtt(tp) ? tcp_min_rtt(tp) : ~0U;
 	bbr->min_rtt_stamp = tcp_jiffies32;
 
 	bbr->has_seen_rtt = 0;
