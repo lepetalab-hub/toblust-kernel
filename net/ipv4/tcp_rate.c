@@ -59,10 +59,19 @@ void tcp_rate_skb_sent(struct sock *sk, struct sk_buff *skb)
 		tp->delivered_mstamp = skb->skb_mstamp;
 	}
 
+#ifdef CONFIG_TCP_CONG_BBR3_GUARD
+	TCP_SKB_CB(skb)->tx.first_tx_mstamp	= (u32)tp->first_tx_mstamp;
+	TCP_SKB_CB(skb)->tx.delivered_mstamp	= (u32)tp->delivered_mstamp;
+	TCP_SKB_CB(skb)->tx.delivered		= tp->delivered;
+	TCP_SKB_CB(skb)->tx.is_app_limited	= tp->app_limited ? 1 : 0;
+	TCP_SKB_CB(skb)->tx.delivered_ce	= tp->delivered_ce & 0xFFFFF;
+	TCP_SKB_CB(skb)->tx.lost		= tp->lost;
+#else
 	TCP_SKB_CB(skb)->tx.first_tx_mstamp	= tp->first_tx_mstamp;
 	TCP_SKB_CB(skb)->tx.delivered_mstamp	= tp->delivered_mstamp;
 	TCP_SKB_CB(skb)->tx.delivered		= tp->delivered;
 	TCP_SKB_CB(skb)->tx.is_app_limited	= tp->app_limited ? 1 : 0;
+#endif
 }
 
 /* When an skb is sacked or acked, we fill in the rate sample with the (prior)
@@ -89,9 +98,13 @@ void tcp_rate_skb_delivered(struct sock *sk, struct sk_buff *skb,
 		rs->is_retrans	     = scb->sacked & TCPCB_RETRANS;
 
 		/* Find the duration of the "send phase" of this window: */
+#ifdef CONFIG_TCP_CONG_BBR3_GUARD
+		rs->interval_us      = (u32)((u32)skb->skb_mstamp - scb->tx.first_tx_mstamp);
+#else
 		rs->interval_us      = tcp_stamp_us_delta(
 						skb->skb_mstamp,
 						scb->tx.first_tx_mstamp);
+#endif
 
 		/* Record send time of most recently ACKed packet: */
 		tp->first_tx_mstamp  = skb->skb_mstamp;
@@ -142,8 +155,12 @@ void tcp_rate_gen(struct sock *sk, u32 delivered, u32 lost,
 	 * longer phase.
 	 */
 	snd_us = rs->interval_us;				/* send phase */
+#ifdef CONFIG_TCP_CONG_BBR3_GUARD
+	ack_us = (u32)((u32)tp->tcp_mstamp - (u32)rs->prior_mstamp); /* ack phase */
+#else
 	ack_us = tcp_stamp_us_delta(tp->tcp_mstamp,
 				    rs->prior_mstamp); /* ack phase */
+#endif
 	rs->interval_us = max(snd_us, ack_us);
 
 	/* Record both segment send and ack receive intervals */

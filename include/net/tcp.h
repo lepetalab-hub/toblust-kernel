@@ -858,6 +858,20 @@ struct tcp_skb_cb {
 			unused:5;
 	__u32		ack_seq;	/* Sequence number ACK'd	*/
 	union {
+#ifdef CONFIG_TCP_CONG_BBR3_GUARD
+		struct {
+			/* BBRv3 layout, 24 byte */
+			__u32 is_app_limited:1,
+			      delivered_ce:20,
+			      unused:11;
+			__u32 delivered;
+			__u32 first_tx_mstamp;
+			__u32 delivered_mstamp;
+			__u32 in_flight:20,
+			      unused2:12;
+			__u32 lost;
+		} tx;
+#else
 		struct {
 			/* There is space for up to 24 bytes */
 			__u32 in_flight:30,/* Bytes in flight at transmit */
@@ -870,6 +884,7 @@ struct tcp_skb_cb {
 			/* when we reached the "delivered" count */
 			u64 delivered_mstamp;
 		} tx;   /* only used for outgoing skbs */
+#endif
 		union {
 			struct inet_skb_parm	h4;
 #if IS_ENABLED(CONFIG_IPV6)
