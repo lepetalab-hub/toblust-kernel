@@ -64,6 +64,31 @@
 #include <linux/random.h>
 #include <linux/win_minmax.h>
 
+/* Port 4.19: konstanta yang belum ada di tree ini */
+#ifndef TCP_ECN_LOW
+#define TCP_ECN_LOW		0x0
+#endif
+#ifndef TCP_ECN_ECT_PERMANENT
+#define TCP_ECN_ECT_PERMANENT	0x0
+#endif
+#ifndef GSO_LEGACY_MAX_SIZE
+#define GSO_LEGACY_MAX_SIZE	65536
+#endif
+/* 4.19 tidak punya event ini: tidak akan pernah cocok */
+#define CA_EVENT_TLP_RECOVERY	0xFF
+
+/* enum fase BBRv3: tidak ada di 4.19 */
+enum tcp_bbr_phase {
+	BBR_PHASE_INVALID,
+	BBR_PHASE_STARTUP,
+	BBR_PHASE_DRAIN,
+	BBR_PHASE_PROBE_BW_UP,
+	BBR_PHASE_PROBE_BW_DOWN,
+	BBR_PHASE_PROBE_BW_CRUISE,
+	BBR_PHASE_PROBE_BW_REFILL,
+	BBR_PHASE_PROBE_RTT,
+};
+
 /* Helper untuk port BBRv3 ke 4.19: snd_cwnd adalah field langsung. */
 static inline u32 tcp_snd_cwnd(const struct tcp_sock *tp)
 {
@@ -1534,10 +1559,10 @@ static void bbr_pick_probe_wait(struct sock *sk)
 
 	/* Decide the random round-trip bound for wait until probe: */
 	bbr->rounds_since_probe =
-		get_random_u32_below(bbr_param(sk, bw_probe_rand_rounds));
+		prandom_u32_max(bbr_param(sk, bw_probe_rand_rounds));
 	/* Decide the random wall clock bound for wait until probe: */
 	bbr->probe_wait_us = bbr_param(sk, bw_probe_base_us) +
-			     get_random_u32_below(bbr_param(sk, bw_probe_rand_us));
+			     prandom_u32_max(bbr_param(sk, bw_probe_rand_us));
 }
 
 static void bbr_set_cycle_idx(struct sock *sk, int cycle_idx)
